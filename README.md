@@ -124,6 +124,42 @@ What is not disposable:
 - **Published contracts.** A regenerated build keeps the contract, or the change follows the versioning rules (MACH-05, MSV-11).
 - **Urgent security fixes.** Until regenerating is as fast as patching, a fix may go into the build first; the specification or decision follows, so the next build keeps it.
 
+## Where the factory fits in the life cycle
+
+![The software life cycle as eight numbered steps around the spec, inside a ring of guidelines and a ring of governance](./docs/lifecycle.svg)
+
+The factory is one way to work on the spec in the centre of the software life cycle. Steps 1 to 5 are its input, steps 6 and 7 its output, and what a run learns goes back into the spec as decisions. The inner ring holds the guidelines every step follows; in the factory they become numbered rules (step 11). The outer ring is the governance around all of it: contracting, sovereignty, security, research and project management. The factory does not cover the outer ring; an organisation that uses it does.
+
+The factory numbers its own steps in tens (10 to 70). This table maps them onto the life-cycle steps 1 to 8. Figures are from run 13 on the first component (Simpl-Open Vocabulary Manager).
+
+| Life-cycle step | Where AI can help | Factory steps | What the factory showed |
+|---|---|---|---|
+| 1 Requirements | Finding gaps and contradictions | 20 to 23, 30 | 94 points found, 14 of them blocking; one decision per gap |
+| 2 Architecture | Checking against patterns and API rules | 11, 21, 70c | Guidelines as 405 checkable rules; a design review each run |
+| 3 User stories | Collecting and checking them | 10, 12 | Fetched at a fixed version, converted on a local model |
+| 4 Acceptance criteria | Flagging untestable or missing ones | 20 | Criteria checked; every test traced to a criterion or a decision |
+| 5 UX and UI | Drafting and testing screens | 50, 60 | UI built and tested in the browser |
+| 6 Code | Writing code that follows the rules | 50 | Built from the specs and 221 decisions |
+| 7 Testing | Writing tests blind to the code | 40, 45, 60, 70 | 551 of 552 tests passed; fuzzing, load test, scans |
+| 8 Documentation | Writing and updating documentation | none yet | Little evidence yet |
+
+Code is one step of eight. Most of the factory's work happens before the code: checking the input and writing decisions. In every step a person still decides: the operator approves each decision, and the owners of the specifications have the final word.
+
+## Running it beyond an experiment
+
+Today the factory runs on one laptop, with one AI vendor for both writers. To run it for a programme, it needs:
+
+| Layer | What | Why |
+|---|---|---|
+| Sandbox | A machine of its own: command line, admin rights inside the sandbox only, installs through a package mirror or allowlist, Docker | The agents install, build and test by themselves |
+| Model per role | A small model for extraction (local when the input is not public), the strongest coding model for the code writer, a different model family for the test writer | Each role needs a different model; checks stay independent |
+| Model access | An API, not a chat page; EU-located at least, EU-managed for production | Runs repeat without a person copying input and answers |
+| Gateway | One entry point in front of all models | Keys, budgets, logs and routing in one place |
+| Computing power | Sandbox: about 8 to 16 cores, 32 to 64 GB memory, 200 GB disk, no GPU. Own models: about one GPU for a small model, 2 to 4 for a large coding model, a full 8-GPU server for the largest open models | Rough sizes, to check with the host |
+| Records | Every run logged: inputs, model, settings, cost, results (`RUN.json` already does this) | Repeatable and auditable |
+
+The sandbox is thrown away and rebuilt from a script, holds no secrets, and reaches only the model API, the Git platform and the package mirror.
+
 ## Engine rules
 
 Next to each project's own guidelines, every project gets the engine rules ([`guidelines/rules.md`](./guidelines/rules.md), 177 rules, built by [`guidelines/build_rules.py`](./guidelines/build_rules.py)):
