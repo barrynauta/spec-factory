@@ -218,7 +218,10 @@ class Run:
         self.sh(["bash", "stack.sh", "up"], cwd=self.dir / "build/work", timeout=1800)
 
     def suite(self, mode, extra_env=None):
-        self.sh(["bash", "run.sh", mode], cwd=self.dir / "tests/work", env=extra_env, check=False, timeout=3600)
+        # build.yaml tests.environment reaches the suite as real variables, not only through what the writer copied
+        env = {k: str(v) for k, v in ((self.prof.get("tests") or {}).get("environment") or {}).items()}
+        return self.sh(["bash", "run.sh", mode], cwd=self.dir / "tests/work", env={**env, **(extra_env or {})},
+                       check=False, timeout=3600)
 
     def harness_state(self):
         """Hash of the files that decide how the suite runs: run.sh, support code, step code, environment."""
@@ -308,10 +311,14 @@ class Run:
         if not (self.dir / "tests/work/load").exists() and not self.dry:
             print("  the suite has no load test: skipped")
             return
-        self.suite("load")
+        r = self.suite("load")
         src = self.dir / "tests/work/reports/load.json"
-        if src.exists():
-            shutil.copy(src, self.dir / "report/load.json")
+        if self.dry:
+            return
+        if not src.exists():  # run 2 of Onboarding: the seed failed, the step lasted 0 s and still counted as done
+            raise RuntimeError(f"the load test wrote no reports/load.json (run.sh exit {r.returncode})\n"
+                               f"{r.stdout[-2000:]}\n{r.stderr[-2000:]}")
+        shutil.copy(src, self.dir / "report/load.json")
 
     def s_verify(self):
         self.sh([sys.executable, PIPE / "verify.py", self.comp_name, str(self.dir)])

@@ -21,7 +21,7 @@ Configuration, in the component's build.yaml:
     seed: 1
     max_time: 300                    # seconds for the whole run
 
-Needs schemathesis 4.x: on PATH, or SCHEMATHESIS=/path/to/schemathesis.
+Needs schemathesis 4.x: on PATH, SCHEMATHESIS=/path/to/schemathesis, or in <runs>/_tools/schemathesis/.venv.
 
 Run: ./factory fuzz_api <component> <run-folder>
 Writes <run>/report/fuzz/ (JUnit), <run>/report/fuzz.json and <run>/report/fuzz-summary.md.
@@ -74,7 +74,10 @@ def main():
     run = Path(sys.argv[2]).expanduser()
     prof = yaml.safe_load((comp / "build.yaml").read_text(encoding="utf-8"))
     fz, env = prof.get("fuzz") or sys.exit("no fuzz section in build.yaml"), prof["tests"]["environment"]
-    exe = os.environ.get("SCHEMATHESIS") or shutil.which("schemathesis") or sys.exit("schemathesis not found (PATH or SCHEMATHESIS)")
+    run = Path(sys.argv[2]).expanduser()
+    tool = run.parent / "_tools/schemathesis/.venv/bin/schemathesis"  # the runs folder's own copy
+    exe = os.environ.get("SCHEMATHESIS") or shutil.which("schemathesis") or (str(tool) if tool.exists() else None) \
+        or sys.exit(f"schemathesis not found (PATH, SCHEMATHESIS or {tool})")
     spec = run / "tests/input" / fz["openapi"]
     out = run / "report/fuzz"
     out.mkdir(parents=True, exist_ok=True)
