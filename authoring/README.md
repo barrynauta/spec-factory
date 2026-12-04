@@ -6,7 +6,7 @@ The pipeline (`pipeline/`) checks and builds from specifications that already ex
 |---|---|---|---|
 | (none: people write it) | 1 Requirements | numbered requirements; an AI check lists open questions with proposed answers | the business owner |
 | [02-architecture.md](02-architecture.md) | 2 Architecture | architecture description, business process views, OpenAPI, open questions | the architect |
-| 03-user-stories.md (to come) | 3 User stories | stories in the pipeline's story format | the product owner |
+| [03-user-stories.md](03-user-stories.md) | 3 User stories | stories in the pipeline's story format, without criteria | the product owner |
 | 04-acceptance-criteria.md (to come) | 4 Acceptance criteria | AI adds the corner cases to the main criteria people wrote | the product owner |
 | 05-ux-ui.md (to come) | 5 UX and UI | screens, texts, navigation per role | the designer |
 
