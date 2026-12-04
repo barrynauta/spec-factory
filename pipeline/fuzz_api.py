@@ -79,7 +79,8 @@ def main():
     out = run / "report/fuzz"
     out.mkdir(parents=True, exist_ok=True)
     tok = token(env["TOKEN_URL"], env["TOKEN_CLIENT"], fz["user"], fz["password"])
-    cmd = [exe, "run", str(spec), "-u", env["API_URL"], "-H", f"Authorization: Bearer {tok}", "--checks", "all",
+    base = fz.get("base_url") or env["API_URL"]  # an API served under a base path (/v1) needs its own
+    cmd = [exe, "run", str(spec), "-u", base, "-H", f"Authorization: Bearer {tok}", "--checks", "all",
            "-n", str(fz.get("max_examples", 30)), "--seed", str(fz.get("seed", 1)), "--max-time", str(fz.get("max_time", 300)),
            "--report", "junit", "--report-junit-path", "junit.xml", "--report-dir", str(out), "--warnings", "off", "--no-color"]
     res = subprocess.run(cmd, cwd=out, capture_output=True, text=True)
@@ -111,7 +112,7 @@ def main():
     (run / "report/fuzz.json").write_text(json.dumps({"summary": summary, "failures": rows}, indent=1, ensure_ascii=False) + "\n",
                                           encoding="utf-8")
     md = ["# API fuzzing (step 70)", "",
-          f"Schemathesis against `{env['API_URL']}`, contract `{fz['openapi']}`, {fz.get('max_examples', 30)} examples per operation, "
+          f"Schemathesis against `{fz.get('base_url') or env['API_URL']}`, contract `{fz['openapi']}`, {fz.get('max_examples', 30)} examples per operation, "
           f"seed {fz.get('seed', 1)}. Known failures from `fuzz-known.yaml` are explained by a decision; the rest are findings.", "",
           f"Operations: {ops}. Failed checks: {len(rows)}. Explained by a decision: {summary['explained']}. "
           f"Findings: {len(found)}. Server errors: {len(server)}.", "",

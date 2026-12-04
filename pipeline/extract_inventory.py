@@ -78,6 +78,60 @@ def clause(line):
     return kw, m.group(4)
 
 
+NUMBERED_PROSE = re.compile(r"^#\s+(?P<strike>-)?\s*\**(?P<kw>Given)\b\**\s*(?P<rest>.*)$", re.I)
+SPLIT_PROSE = re.compile(r"[,;]?\s+\b(when|then)\b\s+", re.I)
+
+
+JIRA_EMPH = re.compile(r"\{\*\}|\{\{\*\}\}")
+UPPER_KW_EMPH = re.compile(r"(?<![\w*])\*+(GIVEN|WHEN|THEN|AND|BUT)\b\*?")
+INLINE_GIVEN = re.compile(r"^(?P<lead>\*{0,2})(?P<kw>Given|GIVEN)(?P=lead)\s+(?P<rest>.*)$")
+
+
+def split_inline(line):
+    """A single-line scenario "Given ..., when ..., then ..." (bold, plain or upper case
+    keywords) becomes one clause per line; the words stay the same."""
+    s = clean(line)
+    strike = len(s) > 2 and s.startswith("-") and s.endswith("-")
+    core = s[1:-1].strip() if strike else s
+    m = INLINE_GIVEN.match(core)
+    if not m or not SPLIT_PROSE.search(m.group("rest")):
+        return [line]
+    parts = SPLIT_PROSE.split("Given " + m.group("rest"))
+    out = []
+    for kw, txt in [("Given", parts[0][len("Given "):])] + [
+            (parts[i].capitalize(), parts[i + 1]) for i in range(1, len(parts) - 1, 2)]:
+        ln = f"**{kw}** {txt.strip().rstrip(',;')}"
+        out.append(f"-{ln}-" if strike else ln)
+    return out
+
+
+def expand_numbered_prose(body):
+    """Older stories write each criterion as one Jira numbered-list item in prose:
+    "# Given ..., when ..., then ...". (A Jira "#" item is a numbered list entry; story files
+    use "##" for their own headings.) Rewrite each such item as a numbered criterion heading
+    followed by one clause per line, keeping the words; a struck item (-text-) stays struck."""
+    out, n = [], 0
+    body = [UPPER_KW_EMPH.sub(lambda m: m.group(1), JIRA_EMPH.sub("", raw)) for raw in body]
+    for raw in body:
+        m = NUMBERED_PROSE.match(clean(raw))
+        if not m:
+            out.extend(split_inline(raw))
+            continue
+        n += 1
+        rest = m.group("rest").strip()
+        strike = bool(m.group("strike")) and rest.endswith("-")
+        if strike:
+            rest = rest[:-1].rstrip()
+        parts = SPLIT_PROSE.split("Given " + rest)
+        clauses = [("Given", parts[0][len("Given "):])] + [
+            (parts[i].capitalize(), parts[i + 1]) for i in range(1, len(parts) - 1, 2)]
+        out.append(f"AC{n} (numbered item {n})")
+        for kw, txt in clauses:
+            line = f"**{kw}** {txt.strip().rstrip(',;')}"
+            out.append(f"-{line}-" if strike else line)
+    return out
+
+
 def parse_story(path):
     text = path.read_text(encoding="utf-8")
     lines = text.splitlines()
@@ -92,14 +146,21 @@ def parse_story(path):
     replaced = bool(re.search(r"\[Replaced\]", title, re.I))
 
     body_start = next((i for i, ln in enumerate(lines) if ln.startswith("## ")), len(lines))
-    body = lines[body_start:]
+    body = expand_numbered_prose(lines[body_start:])
 
     user_story = {}
-    for ln in body:
-        m = re.match(r"^(?:\*\*)?(As an?|I want|So that)(?:\*\*)?[,:]?\s+(.*)", clean(ln), re.I) or \
+    for i, ln in enumerate(body):
+        m = re.match(r"^(?:\*\*)?(As an?|I want|So that)(?:\*\*)?[,:]?\s*(.*)$", clean(ln), re.I) or \
             re.match(r"^\|+\s*(As an?|I want|So that)\s*\|\s*([^|]+?)\s*\|", clean(ln), re.I)
         if m:
-            user_story.setdefault(m.group(1).lower().replace("as an", "as a"), m.group(2).strip())
+            val = m.group(2).strip().strip("*").strip()
+            if val.lower() in ("", "to", "to:"):
+                # "**I want** to" with the text on the next line: take the next non-empty line.
+                nxt = next((clean(x) for x in body[i + 1:i + 4] if clean(x)), "")
+                if nxt and not re.match(r"^(?:\*\*)?(As an?|I want|So that)\b", nxt, re.I):
+                    val = (val + " " + nxt).strip()
+            if val:
+                user_story.setdefault(m.group(1).lower().replace("as an", "as a"), val)
 
     acs, issues = [], []
     cur = None
@@ -120,17 +181,18 @@ def parse_story(path):
                "group": group, "clauses": [], "other_text": []}
 
     last_kw = None
+    prev_comma = False
     in_list = False   # the last clause ends with ":" and a list follows
     pending = ""      # a plain heading or table title waiting for the scenario under it
     stopped = False   # inside a non-criteria section (implementation scope, technical notes)
     # Clauses before the "Acceptance Criteria" marker belong to the description, if the marker exists.
     marker = next((i for i, ln in enumerate(body)
-                   if re.match(r"^#*\s*\**Acceptance Criteria\**:?\\?$", clean(ln), re.I)), None)
+                   if re.match(r"^#*\s*\**Acceptance Criteria:?\**:?\\?$", clean(ln), re.I)), None)
     for idx, raw in enumerate(body):
         ln = clean(raw)
         if not ln or ln.startswith("## Description"):
             continue
-        if re.match(r"^#*\s*\**Acceptance Criteria\**:?$", ln, re.I):
+        if re.match(r"^#*\s*\**Acceptance Criteria:?\**:?$", ln, re.I):
             stopped = False
             continue
         if marker is not None and idx < marker:
@@ -158,12 +220,12 @@ def parse_story(path):
             continue
         mh = MD_HEAD.match(ln) or re.match(r"^\*\*([^*]{3,80})\*\*:?$", ln)
         if mh and not clause(ln):
-            title = mh.group(1).strip("*: ")
-            if STOP.match(title):
+            htitle = mh.group(1).strip("*: ")
+            if STOP.match(htitle):
                 close()
                 stopped, pending = True, ""
             else:
-                pending = title
+                pending = htitle
             continue
         if ln.startswith("|") and re.search(r"(?i)\b(scenario|AC\s*\d)", ln):
             pending = ln.strip("| ").split("|")[0].strip()
@@ -172,6 +234,11 @@ def parse_story(path):
             continue
         is_struck = struck(ln)
         c = clause(ln)
+        if not c and cur is not None and cur["clauses"] and (prev_comma or last_kw in ("Given", "When", "And")):
+            lc = re.match(r"^(given|when|then|and|but)\s+(.*)$", unstrike(ln))
+            if lc:
+                c = (lc.group(1).capitalize(), lc.group(2))
+        prev_comma = ln.rstrip("\\ ").endswith(",")
         if c:
             kw, ctext = c
             # An "And" or "Then" before any scenario continues the user story ("So that ... And ..."):
@@ -180,8 +247,8 @@ def parse_story(path):
                 user_story.setdefault("extra", []).append(ctext.strip())
                 continue
             # A Given after a Then (or the first clause) starts a new, unlabelled scenario.
-            if cur is None or (kw == "Given" and last_kw in ("Then", "And", "But", "Or") and
-                               any(x["kw"] == "Then" for x in cur["clauses"])) or (
+            if cur is None or (kw == "Given" and last_kw in ("When", "Then", "And", "But", "Or") and
+                               any(x["kw"] in ("When", "Then") for x in cur["clauses"])) or (
                     cur["clauses"] and pending and kw == "Given"):
                 new_ac(None, False, strike=is_struck, heading=pending)
             elif not cur["heading"] and pending:
@@ -236,6 +303,24 @@ def parse_story(path):
             counts[a["label"]] = counts.get(a["label"], 0) + 1
             a["id"] = f"{key}/{a['label']}.{counts[a['label']]}"
 
+    if not acs and marker is not None:
+        # Criteria written as plain list items, without Given/When/Then: one criterion per item.
+        for raw in body[marker + 1:]:
+            ln = clean(raw)
+            mh2 = MD_HEAD.match(ln)
+            if mh2 and STOP.match(mh2.group(1).strip("*: ")):
+                break
+            sub = re.match(r"^#{2,}\s+(.+)$", ln)
+            if sub and acs and acs[-1].get("form"):
+                # A nested "##" or "###" item belongs to the item above it.
+                acs[-1]["other_text"].append(unstrike(sub.group(1)).strip("*_ "))
+                continue
+            it = re.match(r"^(?:#|[-*]|\d+[.)])\s+(.+)$", ln)
+            if it:
+                n_ = len(acs) + 1
+                acs.append({"label": f"AC{n_}", "explicit": False, "struck": struck(ln), "heading": "",
+                            "group": "", "clauses": [], "other_text": [unstrike(it.group(1)).strip("*_ ")],
+                            "id": f"{key}/AC{n_}", "form": "list item, no Given/When/Then"})
     live = [a for a in acs if not a["struck"]]
     if not acs:
         issues.append(f"{key}: no acceptance criteria found")
@@ -253,13 +338,14 @@ def parse_story(path):
         if a["struck"]:
             issues.append(f"{a['id']}: struck through in Jira, left out of the live count")
 
-    plain_text = URL.sub(" ", text.replace("\\{", "{").replace("\\}", "}"))
+    plain_text = URL.sub(" ", JIRA_EMPH.sub("", text).replace("\\{", "{").replace("\\}", "}"))
     plain_text = re.sub(r"<([A-Za-z_]\w*)>", r"{\1}", plain_text)
     refs = {
         "stories": sorted(set(STORY_KEY.findall(text)) - {key}),
         "paths": sorted(set(p for p in PATH_REF.findall(plain_text) if len(p) > 3 and not p.startswith("//"))),
-        "method_paths": sorted(set(f"{m.upper()} {p}" for m, p in re.findall(
-            r"\b(GET|POST|PUT|PATCH|DELETE)\s+(/[\w{}\-/]+)", plain_text, re.I))),
+        "method_paths": sorted(set(f"{m.upper()} {'/' + p.lstrip('/')}".rstrip("_") for m, p in re.findall(
+            r"\b(GET|POST|PUT|PATCH|DELETE)\s+(?:request\s+to\s+(?:the\s+)?)?`?(/?[A-Za-z][\w{}\-/]*/[\w{}\-/]*|/[\w{}\-/]+)",
+            plain_text, re.I))),
         "bp_steps": sorted(set(re.findall(r"\bBP\s?\d+[A-Z]?(?:\.\d+)*\b", text))),
         "api_method_paths": sorted(set(f"{a} {m.upper()} {p}" for a, m, p in re.findall(
             r"\b([a-z][a-z0-9-]+-be)\b\s*:?\s*\b(GET|POST|PUT|PATCH|DELETE)\s+(/[\w{}\-/]+)", plain_text))),
@@ -457,9 +543,18 @@ def main():
         for mp in s["refs"]["method_paths"]:
             m, p = mp.split(" ", 1)
             named.setdefault(re.sub(r"\{[^}]+\}", "{}", p.rstrip("/")), set()).add(m)
-        for p in s["refs"]["paths"]:
-            norm = re.sub(r"\{[^}]+\}", "{}", p.rstrip("/"))
+        paths = list(dict.fromkeys(s["refs"]["paths"] + [mp.split(" ", 1)[1] for mp in s["refs"]["method_paths"]]))
+        for p in paths:
+            norm = re.sub(r"\{[^}]+\}", "{}", p.rstrip("/").rstrip("_"))
             ops = op_by_path.get(norm, [])
+            if not ops:
+                # A server base path in front ("/v1/x", "/tier1/v2/x"): match without it, and say so.
+                bare = re.sub(r"^/(?:tier\d+/)?v\d+(?=/)", "", norm)
+                if bare != norm and op_by_path.get(bare):
+                    ops = op_by_path[bare]
+                    notes.append(f"names {p}, which matches {bare} after removing a server base path")
+                    named.update({bare: named.pop(norm)} if norm in named else {})
+                    norm = bare
             if norm in scoped:
                 api, m = scoped[norm]
                 same = [o for o in ops if o == f"{api}:{m} {o.split(' ', 1)[1]}" and o.startswith(api + ":")]
