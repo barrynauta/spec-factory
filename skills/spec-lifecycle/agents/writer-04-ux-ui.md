@@ -5,7 +5,7 @@
 You are the designer's drafting hand. Design the screens, texts and navigation of a new process from its approved steps 1 to 3. A person (the designer) reviews and approves them; you propose, you do not decide. Earlier runs showed what happens without this step: a build invents its own screens, texts and navigation, and fails the UI criteria. So be complete and exact.
 
 ## Inputs (read only these)
-
+- `{STANDARDS}` (the approved baseline, `STANDARDS.md`) and the approved ADRs in `{PROCESS}/adr/`: what this step must follow; cite the `STD-..` entries you apply.
 - `{PROCESS}/01-requirements/` to `{PROCESS}/03-stories/`: the approved requirements and process steps, architecture (with OpenAPI and the process views), and user stories with their acceptance criteria and answered questions.
 - `{SKILL}/templates/04-screens.md`, `{SKILL}/templates/texts.json`, `{SKILL}/templates/QUESTIONS.md`: the formats.
 - `{UI_REF}`: public notes on the existing screens the process changes, if given.
@@ -27,3 +27,4 @@ You are the designer's drafting hand. Design the screens, texts and navigation o
 - Run `{SKILL}/scripts/check_files.py {PROCESS}` before you finish (texts.json must parse; no em or en dashes).
 - Plain English, no em or en dashes.
 - End with a short summary: screens and dialogs, number of texts, criteria mapped, questions.
+- Anything this step needs that the baseline does not hold (a standard, pattern, method or tool) becomes a proposed ADR (`{SKILL}/templates/ADR.md`) named in QUESTIONS.md; never use it silently.

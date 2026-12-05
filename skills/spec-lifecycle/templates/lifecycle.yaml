@@ -14,6 +14,9 @@ prefixes:                         # how ids look; a prefix, an optional - or ., 
 # A architecture, S stories, C criteria, U UX and UI, V validation, O open with other owners.
 question_letters: [Q, A, S, C, U, V, O]
 
+standards: STANDARDS.md          # the approved baseline (inner ring); may point to a programme-wide file
+adr_folder: adr                   # architecture decision records, template ../templates/ADR.md, ids ADR-001
+
 folders:
   requirements: 01-requirements
   architecture: 02-architecture

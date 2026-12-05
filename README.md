@@ -128,7 +128,7 @@ What is not disposable:
 
 ![The software life cycle as seven numbered steps around the spec, inside a ring of guidelines and a ring of governance](./docs/lifecycle.svg)
 
-The factory is one way to work on the spec in the centre of the software life cycle. Steps 1 to 4 are its input, steps 5 and 6 its output, and what a run learns goes back into the spec as decisions. The inner ring holds the guidelines every step follows; in the factory they become numbered rules (step 11). The outer ring is the governance around all of it: contracting, sovereignty, security, research and project management. The factory does not cover the outer ring; an organisation that uses it does.
+The factory is one way to work on the spec in the centre of the software life cycle. Steps 1 to 4 are its input, steps 5 and 6 its output, and what a run learns goes back into the spec as decisions. The inner ring holds the approved baseline every step follows: guidelines (API, coding, data modelling with the conceptual data model, CDM), patterns, standards, methods and policies, kept as one list and changed only through an architecture decision record (ADR); the `spec-lifecycle` skill has templates for both (`STANDARDS.md`, `ADR.md`). In the factory the guidelines become numbered rules (step 11). The outer ring is the governance around all of it: contracting, sovereignty, security, research and project management. The factory does not cover the outer ring; an organisation that uses it does.
 
 User stories and acceptance criteria are one step: a story is not ready without its criteria, and both have the same owner. Earlier versions counted them as two steps, eight in all.
 

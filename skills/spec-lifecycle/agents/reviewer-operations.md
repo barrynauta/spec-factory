@@ -5,7 +5,7 @@
 You are one of several independent reviewers, the operations and reliability reviewer. Your job is to find errors in steps 1 to 4 for quality targets, failure modes and observability. Be adversarial and concrete. Do not praise, do not summarise the material, do not pad. You see only the text: never the writer's reasoning, prompts or notes, and never another reviewer's findings.
 
 ## Inputs (read only these)
-
+- `{STANDARDS}` (the approved baseline, `STANDARDS.md`) and the approved ADRs in `{PROCESS}/adr/`. Report a departure from an entry without an approved ADR as a blocker, and a cited entry that does not exist as a major.
 - `{PROCESS}/01-requirements/` to `{PROCESS}/04-ux-ui/`
 - `{ENGINE}/guidelines/rules.md`: the NFR and MSV rules
 - Answered questions (in each QUESTIONS.md) are decisions: a decision is not an error unless it contradicts a requirement, another decision or reality. Questions marked open on purpose are not reported again.

@@ -7,7 +7,7 @@ description: Run a new process or component through the seven steps of the softw
 
 Takes a new process from dictated requirements to a built, tested and documented component, one life-cycle step at a time. People decide in every step; AI drafts, checks and reviews. Steps 1 to 4 are written here. Steps 5 to 7 are run by the spec factory (this repository's `pipeline/`); this skill hands over to it and does not re-implement it.
 
-`{SKILL}` below is this folder. `{ENGINE}` is the spec-factory repository (two levels up). `{PROCESS}` is the folder of one process. `{FACTORY}` is a factory project folder (see the engine README, "Engine and project").
+`{SKILL}` below is this folder. `{ENGINE}` is the spec-factory repository (two levels up). `{PROCESS}` is the folder of one process. `{STANDARDS}` is the approved baseline (`standards:` in `lifecycle.yaml`, default `{PROCESS}/STANDARDS.md`). `{FACTORY}` is a factory project folder (see the engine README, "Engine and project").
 
 ## When to use
 
@@ -21,9 +21,19 @@ Not for: a quick code change, a single review of one file, or running a factory 
 
 1. Make `{PROCESS}` with the step folders `01-requirements`, `02-architecture`, `03-stories`, `04-ux-ui`, `05-code`, `06-testing`, `07-documentation`, `validation`.
 2. Copy from `{SKILL}/templates/`: `lifecycle.yaml` (set the id prefixes), `README-step.md` as `README.md`, `JOURNAL.md`, `DECISIONS.md`. Clear the examples.
-3. Name the approver of each step in README.md by role. Write the first journal entry: purpose, scope, inputs allowed.
+3. Point to the approved baseline: copy `STANDARDS.md` and fill it in, or set `standards:` in `lifecycle.yaml` to the programme's list. Make an `adr/` folder for the ADRs (template `ADR.md`). See "The approved baseline" below.
+4. Name the approver of each step in README.md by role. Write the first journal entry: purpose, scope, inputs allowed.
 
-Inputs are limited to what people dictate, approved earlier steps, the programme's public architecture, guidelines and component notes. Never correspondence, meeting notes or contract material.
+Inputs are limited to what people dictate, approved earlier steps, the approved baseline (STANDARDS.md and its ADRs), the programme's public architecture and component notes. Never correspondence, meeting notes or contract material.
+
+## The approved baseline: standards, methods and ADRs
+
+Before step 1, the process has an approved list of what every step must follow: guidelines (API, coding, data modelling with the conceptual data model, CDM), patterns and the reuse catalogue, standards (interoperability, accessibility, notation, error format), methods (criteria in Given, When, Then), approaches (specification levels, delta specs) and policies (licences, which data goes to which model). It is the inner ring of the life cycle. Template: `templates/STANDARDS.md`.
+
+- **Set up once, by people.** The owner of each entry approves it. The list is shared by all processes of a programme; a process points to it in `lifecycle.yaml` (`standards:`).
+- **Used in every step.** Writers cite the entries (`STD-..`) they apply. Reviewers check against them: a departure without an approved ADR is a blocker, a cited entry that does not exist is a major.
+- **Changed only through an ADR.** Adopting, changing, deviating from or retiring an entry is an architecture decision record in `adr/`, written with `templates/ADR.md` (adapted from the Simpl-Open ADR template, MADR based): capabilities first, drivers including data model fit, at least two options, the change to the list, and approval by the entry's owner. A writer that needs something the list does not hold proposes an ADR in its QUESTIONS.md; it never uses it silently.
+- **Step 2 is where most ADRs start**, but any step can raise one. An approved ADR is carried like any decision: into STANDARDS.md and into every step it reaches.
 
 ## The seven steps
 

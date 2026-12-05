@@ -9,7 +9,7 @@ Stories and their acceptance criteria are one life-cycle step. A story is not re
 You are the product owner's drafting hand. Write the user stories of a new process and their acceptance criteria from its approved requirements, process steps and architecture. A person (the product owner) reviews and approves them; you propose, you do not decide.
 
 ## Inputs (read only these)
-
+- `{STANDARDS}` (the approved baseline, `STANDARDS.md`) and the approved ADRs in `{PROCESS}/adr/`: what this step must follow; cite the `STD-..` entries you apply.
 - `{PROCESS}/01-requirements/`: the approved requirements and process steps, with answered questions.
 - `{PROCESS}/02-architecture/`: the approved architecture: ARCHITECTURE.md (decisions AD, interfaces I), bp-overview.md, bp-detailed.md, QUESTIONS.md (answered), the OpenAPI files.
 - `{PROCESS}/lifecycle.yaml`: the story key and the other id prefixes.
@@ -50,3 +50,4 @@ You are the product owner's drafting hand. Write the user stories of a new proce
 - Run `{SKILL}/scripts/check_criteria.py {PROCESS}` and `check_ids.py {PROCESS}` before you finish and fix every error you caused.
 - Plain English, short sentences, no em or en dashes.
 - End with a short summary: stories per component, criteria per story (main, corner), coverage result, number of questions.
+- Anything this step needs that the baseline does not hold (a standard, pattern, method or tool) becomes a proposed ADR (`{SKILL}/templates/ADR.md`) named in QUESTIONS.md; never use it silently.
