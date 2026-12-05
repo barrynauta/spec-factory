@@ -21,11 +21,15 @@ _cfg_file = ROOT / "project.yaml"
 CFG = yaml.safe_load(_cfg_file.read_text(encoding="utf-8")) if _cfg_file.exists() else {}
 
 # Issue key prefix of the stories (project.yaml story_key, for example PROJ for PROJ-123).
+# A list is allowed when a component keeps its stories outside the issue tracker under its own
+# prefix (for example [PROJ, LOCAL]); the first one is the tracker's.
 # Without it, any Jira-style key (upper-case letters and digits, a hyphen, a number) is accepted.
-STORY_KEY = CFG.get("story_key")
-KEY_PREFIX_RE = re.escape(STORY_KEY) if STORY_KEY else r"[A-Z][A-Z0-9]+"
+_keys = CFG.get("story_key")
+STORY_KEYS = [_keys] if isinstance(_keys, str) else list(_keys or [])
+STORY_KEY = STORY_KEYS[0] if STORY_KEYS else None
+KEY_PREFIX_RE = ("(?:" + "|".join(map(re.escape, STORY_KEYS)) + ")") if STORY_KEYS else r"[A-Z][A-Z0-9]+"
 KEY_RE = rf"\b{KEY_PREFIX_RE}-\d+\b"
-STORY_GLOB = f"{STORY_KEY}-*.md" if STORY_KEY else "*-*.md"
+STORY_GLOB = f"{STORY_KEY}-*.md" if len(STORY_KEYS) == 1 else "*-*.md"
 JIRA_URL = os.environ.get("JIRA_URL", CFG.get("jira_url", "")).rstrip("/")
 GITLAB_URL = os.environ.get("GITLAB_URL", CFG.get("gitlab_url", "https://gitlab.com")).rstrip("/")
 GITLAB_GROUP = CFG.get("gitlab_group", "")

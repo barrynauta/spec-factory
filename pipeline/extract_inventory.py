@@ -406,7 +406,7 @@ def parse_bp(folder):
     for f in files:
         text = f.read_text(encoding="utf-8")
         title = next((ln[2:].strip() for ln in text.splitlines() if ln.startswith("# ")), f.stem)
-        m = re.match(r"(BP\d+\w*|\d+[A-Z]?(?:\.\d+)*)\s*[-–—:]\s*(.*)", title)
+        m = re.match(r"(BP\d+\w*|BP-[A-Z]+|\d+[A-Z]?(?:\.\d+)*)\s*[-–—:]\s*(.*)", title)
         pid = m.group(1) if m else f.stem
         procs.append({"id": pid, "title": title, "file": str(f.relative_to(FACTORY)),
                       "story_refs": sorted(set(STORY_KEY.findall(text)))})
@@ -418,10 +418,11 @@ def parse_bp(folder):
                 reqs.append({"id": f"BP{r.group(1)}", "process": pid, "title": r.group(2).strip(),
                              "text": desc, "details_url": link.group(1) if link else "",
                              "file": str(f.relative_to(FACTORY))})
-        # Single-file processes: steps "### BP02B.01 - Create new vocabulary", requirements in the
+        # Single-file processes: steps "### BP02B.01 - Create new vocabulary" (or "### BP-OB.01 Select ..." for a
+        # process that has no number yet), requirements in the
         # "High-level requirements" table "| 2B.1 | title | PROJ-123 | link |" and their descriptions.
         for ln in text.splitlines():
-            st = re.match(r"^#{2,4}\s*(BP\d+[A-Z]?\.\d+)\s*[-–—:]?\s*(.+)$", ln)
+            st = re.match(r"^#{2,4}\s*(BP(?:\d+[A-Z]?|-[A-Z]+)\.\d+)\s*[-–—:]?\s*(.+)$", ln)
             if st:
                 reqs.append({"id": st.group(1), "process": pid, "kind": "step", "title": st.group(2).strip(),
                              "text": "", "details_url": "", "file": str(f.relative_to(FACTORY))})

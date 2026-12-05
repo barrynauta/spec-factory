@@ -30,7 +30,7 @@ def norm_bp(x, ids):
     if x in ids:
         return x
     tail = x.split("#", 1)[1] if "#" in x else x
-    m = re.match(r"(BP\d+[A-Z]?\.\d+)", tail)
+    m = re.match(r"(BP(?:\d+[A-Z]?|-[A-Z]+)\.\d+)", tail)
     if m and m.group(1) in ids:
         return m.group(1)
     m = re.match(r"(\d+[A-Z]?(?:\.\d+)+)", tail)

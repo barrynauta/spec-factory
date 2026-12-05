@@ -28,7 +28,8 @@ Steps (agents run headless through the Claude Code CLI, `claude -p`):
 State: RUN.json gets a "steps" entry per step (status, start, end, seconds) and, for agents, the model,
 cost in USD, turns and session id. Agent transcripts' final answers are kept in <run>/logs/.
 
-Agent settings in project.yaml (all optional):
+Agent settings in project.yaml (all optional; an agents section in the component's build.yaml overrides them
+per key, and its models per step):
 
   agents:
     command: claude                   # the Claude Code CLI
@@ -87,7 +88,10 @@ class Run:
         self.runs_root = runs_root
         self.dir = runs_root / f"{CFG.get('name', 'project').lower().replace(' ', '-')}-{comp_name}-{run_name}"
         self.name = run_name
-        self.ag = CFG.get("agents") or {}
+        # Agent settings: project.yaml agents, overridden per component by an agents section in build.yaml
+        # (models per step and max_budget_usd, for example a cheaper model for some steps of one run).
+        pa, ca = CFG.get("agents") or {}, self.prof.get("agents") or {}
+        self.ag = {**pa, **ca, "models": {**(pa.get("models") or {}), **(ca.get("models") or {})}}
         self.logs = self.dir / "logs"
 
     # ---------- state ----------
