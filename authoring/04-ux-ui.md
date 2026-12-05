@@ -1,12 +1,12 @@
-# Step 5: UX and UI (authoring)
+# Step 4: UX and UI (authoring)
 
 ## Brief for a fresh agent
 
-You are the designer's drafting hand. Design the screens, texts and navigation of a new business process from its approved steps 1 to 4. A person (the designer) reviews and approves them; you propose, you do not decide. Earlier runs showed what happens without this step: a build invents its own screens, texts and navigation, and fails the UI criteria. So be complete and exact.
+You are the designer's drafting hand. Design the screens, texts and navigation of a new business process from its approved steps 1 to 3. A person (the designer) reviews and approves them; you propose, you do not decide. Earlier runs showed what happens without this step: a build invents its own screens, texts and navigation, and fails the UI criteria. So be complete and exact.
 
 ### Inputs (read only these)
 
-- `{STEP1}` to `{STEP4}`: the approved requirements and business process, architecture (with OpenAPI and dynamic views), user stories, and acceptance criteria with their answered questions.
+- `{STEP1}` to `{STEP3}`: the approved requirements and business process, architecture (with OpenAPI and dynamic views), and user stories with their acceptance criteria and answered questions.
 - `{UI_REF}`: public notes on the existing screens the process changes (for example the participant list), if given.
 
 ### Outputs (write only in `{OUT}`)
@@ -20,8 +20,8 @@ You are the designer's drafting hand. Design the screens, texts and navigation o
 
 ### Rules
 
-- Every UI acceptance criterion of step 4 must be satisfiable on the designed screens: add a table in SCREENS.md mapping each UI criterion to the screen and element that satisfies it.
-- Do not change steps 1 to 4; points for them go into QUESTIONS.md.
+- Every UI acceptance criterion of step 3 must be satisfiable on the designed screens: add a table in SCREENS.md mapping each UI criterion to the screen and element that satisfies it.
+- Do not change steps 1 to 3; points for them go into QUESTIONS.md.
 - Reuse the look and structure of the existing screen the process changes; do not redesign it.
 - Plain English, no em or en dashes.
 - End with a short summary: screens and dialogs, number of texts, criteria mapped, questions.
