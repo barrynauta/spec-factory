@@ -146,6 +146,12 @@ The factory numbers its own steps in tens (10 to 70). This table maps them onto 
 
 Code is one step of seven. Most of the factory's work happens before the code: checking the input and writing decisions. In every step a person still decides: the operator approves each decision, and the owners of the specifications have the final word.
 
+### How much AI does in the governance ring
+
+![Inner ring of guidelines, set up once by people; outer ring of governance with the share of AI per dimension: contracting none, sovereignty none, project management still to assess, security partly (evidence and triage), research mostly (people validate)](./docs/ai-share-governance.svg)
+
+The inner ring, the guidelines and patterns, is set up once by people and upgraded now and then; AI uses it as input to check every step, so there is little AI work in the ring itself. In the outer ring the share differs per dimension: contracting and sovereignty stay with people (people choose the level of sovereignty per type of data), project management is still to assess because no personal or contract data may go in, AI gathers evidence and triages findings for security, and AI does most of the research while people validate. All of it stays a human responsibility: AI gathers and drafts, a person decides and signs.
+
 ### How much AI writes, per step
 
 ![Share of the work written down by people and by AI in each of the seven steps: steps 1 to 3 people dictate and AI helps write and checks, step 4 together, steps 5 to 7 AI writes and people check](./docs/ai-share-steps.svg)
@@ -153,12 +159,6 @@ Code is one step of seven. Most of the factory's work happens before the code: c
 What moves along the steps is who writes the first version, not who decides. In the early steps people hold the intent; in the later steps AI writes from the specification and people check through tests, reviews and gates. The shares are indicative, based on the runs so far, not measured.
 
 **"People write" means human-dictated.** A person decides what the text says. AI may help to write it down, word it and check it, but the content is the person's. Blue in both diagrams means exactly that.
-
-### How much AI does in the governance ring
-
-![Inner ring of guidelines, set up once by people; outer ring of governance with the share of AI per dimension: contracting none, sovereignty none, project management still to assess, security partly (evidence and triage), research mostly (people validate)](./docs/ai-share-governance.svg)
-
-The inner ring, the guidelines and patterns, is set up once by people and upgraded now and then; AI uses it as input to check every step, so there is little AI work in the ring itself. In the outer ring the share differs per dimension: contracting and sovereignty stay with people (people choose the level of sovereignty per type of data), project management is still to assess because no personal or contract data may go in, AI gathers evidence and triages findings for security, and AI does most of the research while people validate. All of it stays a human responsibility: AI gathers and drafts, a person decides and signs.
 
 ### Other spec-driven initiatives
 
