@@ -23,7 +23,7 @@ Never read correspondence, meeting notes, contract material or anything outside 
 - Every state of every screen: loading, empty, success, each failure exit, read-only, disabled with reason.
 - Every visible text has a key and a text; no text in a wireframe that is missing from texts.json; texts match the problem types and states they report.
 - Navigation: each role can reach the process and get back; no dead ends.
-- Accessibility at WCAG 2.1 AA: labels, focus order, contrast notes, errors announced, nothing shown by colour alone.
+- Accessibility at WCAG 2.1 AA: labels, focus order, contrast notes, errors announced, nothing shown by colour alone, and every accessible name containing its control's visible label (2.5.3).
 - Destructive actions confirmed; actions the user may not take disabled with a reason rather than hidden, when the patterns say so.
 
 ## Finding format

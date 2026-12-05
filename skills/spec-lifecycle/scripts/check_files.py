@@ -6,6 +6,8 @@ What it checks, in every file under the process folder:
   F-YAML   a YAML file that does not parse (needs PyYAML; without it YAML files are skipped with a note)
   F-JSON   a JSON file that does not parse
   F-TEXTS  a texts.json whose values are not all strings (nested objects are fine)
+  F-ARIA   a texts.json accessible name (key ending in .aria) that does not contain the visible label of the
+           same control (key without .aria, or .label): fails WCAG 2.5.3 Label in Name
   F-OAS    an OpenAPI file without openapi, info.title, info.version or paths
   F-OP     an OpenAPI operation without operationId or responses, or an operationId used twice
   F-REF    a local $ref (#/components/...) that does not resolve
@@ -49,6 +51,28 @@ def refs(node):
     elif isinstance(node, list):
         for v in node:
             yield from refs(v)
+
+
+def flat(node, prefix=""):
+    if isinstance(node, dict):
+        for k, v in node.items():
+            yield from flat(v, f"{prefix}.{k}" if prefix else k)
+    else:
+        yield prefix, node
+
+
+def label_in_name(texts):
+    """(key, accessible name, visible label) for every .aria text that does not contain its visible label."""
+    import re
+    f = {k: v for k, v in flat(texts) if isinstance(v, str)}
+    norm = lambda t: re.sub(r"\s+", " ", re.sub(r"\{[^}]*\}", "", t)).strip().lower()  # noqa: E731
+    for key, aria in f.items():
+        if not key.endswith(".aria"):
+            continue
+        base = key[: -len(".aria")]
+        label = f.get(base) or f.get(base + ".label")
+        if label and norm(label) and norm(label) not in norm(aria):
+            yield key, aria, label
 
 
 def leaves(node):
@@ -146,6 +170,8 @@ def main():
                 bad = [v for v in leaves(data) if not isinstance(v, str)]
                 if bad:
                     rep.error("F-TEXTS", f, f"{len(bad)} values are not strings, for example {bad[0]!r}")
+                for key, aria, label in label_in_name(data):
+                    rep.error("F-ARIA", f, f"{key} = {aria!r} does not contain the visible label {label!r} (WCAG 2.5.3)")
             if isinstance(data, dict) and "openapi" in data:
                 counts["OpenAPI"] += 1
                 counts["operations"] += check_openapi(cfg, rep, p, data)

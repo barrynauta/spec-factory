@@ -111,11 +111,31 @@ def expand_numbered_prose(body):
     use "##" for their own headings.) Rewrite each such item as a numbered criterion heading
     followed by one clause per line, keeping the words; a struck item (-text-) stays struck."""
     out, n = [], 0
+    under_label = False  # an explicit "AC<n>" heading is waiting for its first clause
     body = [UPPER_KW_EMPH.sub(lambda m: m.group(1), JIRA_EMPH.sub("", raw)) for raw in body]
     for raw in body:
-        m = NUMBERED_PROSE.match(clean(raw))
+        ln = clean(raw)
+        m = NUMBERED_PROSE.match(ln)
         if not m:
+            h = AC_HEAD.match(ln)
+            if h and h.group("num") and not clause(ln):
+                under_label = True
+            elif ln and not re.match(r"(?i)^traces to:", ln):
+                under_label = False
             out.extend(split_inline(raw))
+            continue
+        if under_label:
+            # The authoring briefs write "**AC1** (main)" and then "# GIVEN ...": the "#" is
+            # the Given clause of that labelled criterion, not a new Jira numbered item.
+            under_label = False
+            rest = m.group("rest").strip()
+            parts = SPLIT_PROSE.split("Given " + rest)
+            if len(parts) == 1:
+                out.append(f"**Given** {rest}")
+            else:
+                out.extend(f"**{kw}** {txt.strip().rstrip(',;')}" for kw, txt in
+                           [("Given", parts[0][len("Given "):])] +
+                           [(parts[i].capitalize(), parts[i + 1]) for i in range(1, len(parts) - 1, 2)])
             continue
         n += 1
         rest = m.group("rest").strip()

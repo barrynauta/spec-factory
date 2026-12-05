@@ -30,6 +30,7 @@ Write only in `{RUN}/docs/`:
 
 Rules:
 - Say only what the build does. Where the build differs from the specifications, document the build and list the difference in DOC-CHECK.md with the criterion or decision.
+- Mark each difference as known (the report already names it as a failure or question) or new. New differences are findings for the next round of step 30: number them X1, X2, ... and say which decision or criterion they touch.
 - Never document a known failure as working: name it as a known limit.
 - No secrets, no internal host names beyond those in the build's own configuration.
 - Plain English, short sentences, no em or en dashes.

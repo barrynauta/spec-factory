@@ -19,6 +19,7 @@ You are the **test writer** of a spec-driven software factory. Write a black-box
 
 - `input/decisions/decisions.md`, `decisions.json`, `glossary.md`: the decisions of step 30. They win over the specs where they differ. Use the glossary's terms for names in scenarios and steps. A decision marked `overridden_by` or `refined_by` is read together with the later one.
 - `input/specs/`: stories with acceptance criteria, API definitions, business process.
+- `input/specs/reference/`, when present: published contracts of neighbours. A change file in `api/` that says "as published" is read together with the published file: test its parameters (paging, filters) and schemas as written there, and build the stubs from both.
 - `input/ids.json`: every story and acceptance criterion with its id, and every operation id.
 - `input/rules.json`: the rules that apply to building (engine and project rules). Test the ones a black-box test can observe: error format, status codes, headers, limits, authentication and authorisation (for example the `OWA-` rules), health and limits (`NFR-04`, `NFR-07`).
 - `input/cdm/`, when present: the conceptual data model, for the domain terms only; the decisions and the glossary win.
@@ -46,6 +47,8 @@ You are the **test writer** of a spec-driven software factory. Write a black-box
 - Cover the negative and cross-cutting cases the decisions define (no token, wrong role, invalid input, conflicts, limits, a dependency that is down where a decision says what happens).
 - Prove "nothing was stored" after a rejected request through a read that cannot fail on the input itself: the list or search with a filter on the name (expect zero matches), or a read by a name you know is valid. Do not prove it with a GET, PATCH or DELETE on the rejected name: if that name breaks a format rule, the build may answer 400 for the path instead of 404, and the scenario would then test a question the decisions leave open. Where a decision does fix what an invalid path parameter returns, test that in its own scenario.
 - Stubs and mocks of neighbours answer exactly what their contracts say: validate every canned answer against the neighbour's schema before you hand over (required fields, `additionalProperties`, enums). A stub answer that breaks its contract makes the build look broken in every scenario that uses it (Off-boarding run 1 lost an hour and every scenario to one missing required field).
+- Stubs keep state where a criterion reads again after a change (a status after an off-boarding, a list after a delete): the stub answers the changed value after the call that changes it. A stateless stub that answers a fixed value makes "as read again" criteria untestable.
+- Time-bound checks (token expiry, lock expiry, retention) need short times in the test environment. Take them from the build profile (for example a test client with a short access-token lifespan). If the profile gives none, write the scenario, tag it `@wip`, and list the missing environment setting as a question in `COVERAGE.md`; do not wait out a production lifespan.
 - Check the suite without a running system: it parses and has no undefined steps (for behave: `behave --dry-run`).
 
 ### After this step

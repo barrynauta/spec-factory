@@ -291,6 +291,13 @@ class Run:
         self.sh([trivy, "fs", "--quiet", "--scanners", "vuln", "--severity", "HIGH,CRITICAL", "--format", "json",
                  "-o", rep / "trivy-deps.json", self.dir / "build/work"])
         imgs = self.sh(["bash", "stack.sh", "images"], cwd=self.dir / "build/work").stdout.split()
+        # Also every image the stack actually runs: a stack.sh that is not updated after a later pass (the UI in
+        # Off-boarding run 1) must not keep an image out of the independent scan.
+        proj = self.prof.get("compose_project")
+        if proj and not self.dry:
+            running = self.sh(["docker", "ps", "--filter", f"label=com.docker.compose.project={proj}",
+                               "--format", "{{.Image}}"], check=False).stdout.split()
+            imgs += [i for i in running if i not in imgs]
         rows = []
         for img in imgs:
             safe = re.sub(r"[^A-Za-z0-9_.-]+", "-", img.split("@")[0])[:60]
