@@ -258,8 +258,10 @@ class Run:
         rep = self.dir / "tests/work/reports"
         keep = {p.name: p.read_bytes() for p in rep.glob("*.json")} if rep.exists() and not self.dry else {}
         before = self.harness_state() if not self.dry else {}
-        self.agent("ui", "ui_60", self.fill(brief("60-test-writer-ui.md", "## Brief for a fresh agent")), [self.dir / "tests"],
-                   model_key="write_tests")
+        _, rec = self.agent("ui", "ui_60", self.fill(brief("60-test-writer-ui.md", "## Brief for a fresh agent")),
+                            [self.dir / "tests"], model_key="write_tests")
+        if not self.dry:
+            self.mark("ui", ui_60=rec)   # keep its model, cost and session like the other agent steps
         for name, data in keep.items():
             (rep / name).write_bytes(data)
         if not self.dry and self.harness_state() != before:
