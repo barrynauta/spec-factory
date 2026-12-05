@@ -160,6 +160,10 @@ What moves along the steps is who writes the first version, not who decides. In 
 
 The inner ring, the guidelines and patterns, is set up once by people and upgraded now and then; AI uses it as input to check every step, so there is little AI work in the ring itself. In the outer ring the share differs per dimension: contracting and sovereignty stay with people (people choose the level of sovereignty per type of data), project management is still to assess because no personal or contract data may go in, AI gathers evidence and triages findings for security, and AI does most of the research while people validate. All of it stays a human responsibility: AI gathers and drafts, a person decides and signs.
 
+### Other spec-driven initiatives
+
+GitHub Spec Kit, OpenSpec, Tessl, BMAD, the AIDE extension, Kiro and release-side factories such as LaunchDarkly are compared in [`docs/related-work.md`](./docs/related-work.md), with what this factory takes from each and outside evidence for its main choices.
+
 ## Running it beyond an experiment
 
 Today the factory runs on one laptop, with one AI vendor for both writers. To run it for a programme, it needs:

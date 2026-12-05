@@ -11,6 +11,8 @@ The pipeline (`pipeline/`) checks and builds from specifications that already ex
 
 "People write" always means human-dictated: a person decides what the text says, and AI may help to write it down, word it and check it. User stories and acceptance criteria are one step (since 5 Dec 2026): a story is not ready without its criteria, and both have the same owner.
 
+**Changes to existing components.** When a new process changes a component that already has specifications, write the change as a delta, not as a new full specification: per component, the requirements, operations and criteria that are added, modified (with the old text) or removed. When the change is approved and built, the delta is merged into that component's specifications. The pattern follows OpenSpec (`docs/related-work.md`); the Off-boarding experiment did this by hand with its `*-offboarding-changes.yaml` files.
+
 Rules for every authoring step:
 - Read only the inputs the brief names. Never correspondence, meeting notes or contract material.
 - Write only in the step's own folder.

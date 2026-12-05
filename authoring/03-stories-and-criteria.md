@@ -21,6 +21,7 @@ You are the product owner's drafting hand. Write the user stories of a new busin
    - the metadata lines: Status (Draft), Type (Story), Created (the date), Source (step 3 of the experiment);
    - `## Description and acceptance criteria` with **As a**, **I want** to, **So that**;
    - a line `Traces to:` with every id the story implements: OB-R.., BP-OB.., AD-.., I.. and the OpenAPI operationId where there is one.
+   - a line `Priority:` P1, P2 or P3 (P1 stories together are the smallest useful build), and a line `Independent test:` how this story alone can be shown to work (both after GitHub Spec Kit, see `docs/related-work.md`).
 2. One story per piece of behaviour a team can build and test on its own (INVEST). Split API and UI stories, as the style example does. Each component the architecture changes gets its own stories (for example the Identity Provider, the Catalogue, the Contract Manager), so each owning team has its part.
 3. The role in **As a** is a business role from step 1 (for example the Governance Authority Representative) or, for service to service behaviour, the system that calls ("As the Offboarding service").
 
