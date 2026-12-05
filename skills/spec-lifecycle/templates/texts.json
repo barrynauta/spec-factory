@@ -1,0 +1,18 @@
+{
+  "nav.myLoans": "My loans",
+  "common.loading": "Loading",
+  "common.action.retry": "Try again",
+  "common.error.unavailable": "The loan service is not available. Try again in a few minutes.",
+  "loans.list.title": "My loans",
+  "loans.list.empty": "You have no items on loan.",
+  "loans.list.column.item": "Item",
+  "loans.list.column.dueDate": "Due date",
+  "loans.list.column.status": "Status",
+  "loans.status.active": "On loan",
+  "loans.status.renewed": "Renewed",
+  "loans.action.renew": "Renew",
+  "loans.renew.done": "Renewed. The new due date is {dueDate}.",
+  "loans.renew.reserved": "Another member has reserved this item, so it cannot be renewed.",
+  "email.reminder.subject": "Your loan of {itemTitle} is due on {dueDate}",
+  "email.reminder.body": "Dear {memberName},\n\nPlease return or renew {itemTitle} by {dueDate}.\n\nYour library"
+}

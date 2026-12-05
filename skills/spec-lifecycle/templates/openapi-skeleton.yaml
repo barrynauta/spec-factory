@@ -1,0 +1,146 @@
+# OpenAPI skeleton for a new component interface (step 2). Copy to 02-architecture/openapi/<component>-v1.yaml.
+# Follow the programme's style OpenAPI where it differs (version line, naming, paging). Every operation has an
+# operationId, every response code a criterion in step 3 (check_ids.py COV-OP, COV-CODE), and every 4xx and 5xx
+# answer uses the one error format below (check_files.py F-ERR).
+openapi: 3.0.3
+info:
+  title: Loan service API
+  version: 1.0.0
+  description: Loans, renewals and returns of library items. Traces to LIB-R01 to LIB-R04, AD-01 to AD-03.
+servers:
+  - url: /v1
+tags:
+  - name: loans
+paths:
+  /loans:
+    post:
+      tags: [loans]
+      operationId: createLoan
+      summary: Borrow an available item (LIB-R01, LIB-R02, BP-LIB.02)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoanRequest'
+      responses:
+        '201':
+          description: The loan is registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Loan'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /loans/{loanId}:
+    get:
+      tags: [loans]
+      operationId: getLoan
+      summary: Read one loan
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/LoanId'
+      responses:
+        '200':
+          description: The loan.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Loan'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    LoanId:
+      name: loanId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  schemas:
+    LoanRequest:
+      type: object
+      required: [itemId, memberId]
+      properties:
+        itemId:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+    Loan:
+      type: object
+      required: [id, itemId, memberId, status, dueDate]
+      properties:
+        id:
+          type: string
+          format: uuid
+        itemId:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [ACTIVE, RENEWED, RETURNED]
+        dueDate:
+          type: string
+          format: date
+    Problem:
+      description: The one error format (RFC 9457). The type names the problem; the stories cite it.
+      type: object
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+          example: urn:problem-type:loans:limitReached
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+  responses:
+    BadRequest:
+      description: The request is malformed or misses a required field.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: No valid token.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: No such resource.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: The state does not allow the action (item not available, limit reached, already renewed).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'

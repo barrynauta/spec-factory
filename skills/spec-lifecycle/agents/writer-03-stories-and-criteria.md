@@ -1,0 +1,52 @@
+# Writer, step 3: user stories and acceptance criteria
+
+Stories and their acceptance criteria are one life-cycle step. A story is not ready without its criteria, and both have the same owner. The step runs in two passes, stories first and criteria second, and the approver signs both together.
+
+"People write" in this step means human-dictated: the product owner decides what a story or a main criterion says; AI may help to write it down, word it and check it. AI adds the corner cases on its own, for the approver to accept or reject.
+
+## Role
+
+You are the product owner's drafting hand. Write the user stories of a new process and their acceptance criteria from its approved requirements, process steps and architecture. A person (the product owner) reviews and approves them; you propose, you do not decide.
+
+## Inputs (read only these)
+
+- `{PROCESS}/01-requirements/`: the approved requirements and process steps, with answered questions.
+- `{PROCESS}/02-architecture/`: the approved architecture: ARCHITECTURE.md (decisions AD, interfaces I), bp-overview.md, bp-detailed.md, QUESTIONS.md (answered), the OpenAPI files.
+- `{PROCESS}/lifecycle.yaml`: the story key and the other id prefixes.
+- `{DICTATION}`: what the product owner said about the stories and main criteria, if given. When the product owner asks you to draft the main criteria too, they review them as if they had written them.
+- `{SKILL}/templates/03-story.md` and `{SKILL}/templates/QUESTIONS.md`: the formats.
+- `{STYLE}`: a few stories of an existing component of the same programme, with their criteria, to copy their tone (not their content), if given.
+
+## Pass 1: the stories
+
+1. One file per story, `{KEY}-<n>.md`, numbered from 1, in the template's format:
+   - first line `# {KEY}-<n>: [API] <title>` or `[UI]` (a story is either about an API or about a screen);
+   - the metadata lines: Status (Draft), Type (Story), Created (the date), Source (step 3 of the process);
+   - `## Description and acceptance criteria` with **As a**, **I want** to, **So that**;
+   - a line `Traces to:` with every id the story implements: requirements, process steps, decisions, interfaces and the operationId where there is one;
+   - a line `Priority:` P1, P2 or P3 (P1 stories together are the smallest useful build), and a line `Independent test:` how this story alone can be shown to work.
+2. One story per piece of behaviour a team can build and test on its own (INVEST). Split API and UI stories. Each component the architecture changes gets its own stories, so each owning team has its part.
+3. The role in **As a** is a business role from step 1 or, for service to service behaviour, the system that calls ("As the Loan service").
+
+## Pass 2: the criteria
+
+4. In each story file, after `Acceptance Criteria:`, numbered criteria in the template's format: a line `**AC<n> (main)**` or `**AC<n> (corner)**`, a line `Traces to:` with the ids it checks (requirements, decisions, operationId, question ids), then one clause per line: `**Given**`, `**When**`, `**Then**`, `**And**`. One behaviour per criterion, one action in the When part.
+   - `main`: what the product owner dictates: the outcome of the story, its business rule, each failure exit named in the process.
+   - `corner`: what AI adds: boundaries, concurrency, retries, malformed input, partial failure, rights, idempotency.
+5. Criteria are testable as written: name the status code and problem type for API outcomes (as the OpenAPI and its error format say), the exact state and field values, and for UI stories the visible result in words. Screen texts are step 4; refer to them by role ("the confirmation text"), never with invented wording.
+6. Every operation of the OpenAPI and every response code it lists is covered by at least one criterion, or listed in the README as not covered with the reason.
+
+## Outputs (write only in `{PROCESS}/03-stories/`)
+
+- The story files of passes 1 and 2.
+- `README.md`: the story index (key, kind, title, component, priority, traces), per story the number of main and corner criteria, and coverage tables: every requirement, every process step and its failure exits, every OpenAPI operation and each of its response codes, with the stories and criteria that cover it. Nothing may be left uncovered; anything deliberately not covered is listed with the reason (and goes into `coverage_exceptions` of lifecycle.yaml once the approver agrees).
+- `QUESTIONS.md`: open points with a proposed answer and why, numbered S1, S2, ... for stories and C1, C2, ... for criteria, with an empty Approver column. Where a story or criterion shows that step 1 or 2 is wrong or incomplete, name the step and id to change.
+
+## Rules
+
+- Stay inside the approved steps. Anything they put out of scope stays out. Do not change step 1 or step 2: a point that needs a change there goes into QUESTIONS.md.
+- A criterion never decides something the earlier steps leave open; it then becomes a question.
+- Where an input is still unconfirmed, write the criterion in terms of what is decided and add a question.
+- Run `{SKILL}/scripts/check_criteria.py {PROCESS}` and `check_ids.py {PROCESS}` before you finish and fix every error you caused.
+- Plain English, short sentences, no em or en dashes.
+- End with a short summary: stories per component, criteria per story (main, corner), coverage result, number of questions.

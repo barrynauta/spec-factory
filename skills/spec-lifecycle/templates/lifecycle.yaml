@@ -1,0 +1,40 @@
+# spec-lifecycle settings for one process. Copy to the process folder as lifecycle.yaml.
+# The check scripts (../scripts) read it; their flags override it.
+process: Library loans            # a short name, used in titles
+root: .                           # the process folder, relative to this file
+
+prefixes:                         # how ids look; a prefix, an optional - or ., and a number
+  requirement: LIB-R              # LIB-R01, defined in step 1
+  process_step: BP-LIB            # BP-LIB.01, defined in step 1
+  decision: AD                    # AD-01, defined in step 2
+  interface: I                    # I1, defined in step 2 (empty string: no interface ids)
+  story: LOAN                     # LOAN-1, one file per story in step 3: LOAN-1.md
+
+# First letters of question ids, so "Traces to: A3" is checked against the question tables.
+# A architecture, S stories, C criteria, U UX and UI, V validation, O open with other owners.
+question_letters: [Q, A, S, C, U, V, O]
+
+folders:
+  requirements: 01-requirements
+  architecture: 02-architecture
+  stories: 03-stories
+  ux: 04-ux-ui
+  code: 05-code
+  testing: 06-testing
+  documentation: 07-documentation
+  validation: validation
+
+api:
+  error_media_type: application/problem+json   # every 4xx and 5xx answer must use it (check_files.py F-ERR)
+  generic_codes: []                            # codes that need no criterion per operation, for example ["500", "503"]
+
+# Ids or operations left uncovered on purpose, each with the reason (check_ids.py skips them and
+# warns when an entry is no longer needed). Keys: a requirement id, an operationId, or "operationId code".
+coverage_exceptions: {}
+#  LIB-R09: "Reporting is out of scope for the first release (Q4)"
+#  listLoans 406: "Content negotiation is handled by the gateway (AD-07)"
+
+# Lens count for a validation round: 2 by default, 8 for a full validation (SKILL.md, Validate).
+validation:
+  default_lenses: [consistency, testability]
+  full_lenses: [requirements, architecture, api, security, testability, ux, consistency, operations]
