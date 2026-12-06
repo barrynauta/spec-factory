@@ -342,10 +342,24 @@ class Run:
             (self.dir / "report/design-review.md").write_text(self.before_summary(text, "# Design review"), encoding="utf-8")
             self.mark("design", design_70c=rec)
 
+    @staticmethod
+    def looks_like_report(text, min_sections=5, min_chars=3000):
+        """True when an agent answer holds a document: a title line, several sections and some length.
+        Off-boarding run 4: 70b answered a note about its report instead of the report, and the note was saved."""
+        return bool(re.search(r"^# ", text, re.M)) and len(re.findall(r"^## ", text, re.M)) >= min_sections and len(text) >= min_chars
+
     def s_report(self):
         own = [self.dir / "report", self.dir / "tests", self.dir / "build"]
         # 70b may read the project folder: it compares with earlier runs kept there.
         text, rec = self.agent("report", "report_70b", self.fill(brief("70-verify.md", "## 70b: brief")), own, project_ok=True)
+        if not self.dry and not self.looks_like_report(text) and rec.get("session_id"):
+            print("  the 70b answer is not a report: asking once more in the same session")
+            text, rec2 = self.agent("report", "report_70b", "Your last answer was not the report. Answer now with the complete report itself, "
+                                    "from its title line to the end, in the format of the brief. Write no file.", own,
+                                    resume=rec["session_id"], project_ok=True)
+            rec = {**rec2, "cost_usd": (rec.get("cost_usd") or 0) + (rec2.get("cost_usd") or 0), "retried": True}
+        if not self.dry and not self.looks_like_report(text):
+            raise RuntimeError("step 70b gave no report (no title line, too few sections or too short); REPORT.md is left as it was")
         if not self.dry:
             m = re.search(r"^# .*$", text, re.M)
             (self.dir / "report/REPORT.md").write_text(self.before_summary(text, m.group(0) if m else ""), encoding="utf-8")
