@@ -25,6 +25,10 @@ Steps (agents run headless through the Claude Code CLI, `claude -p`):
   export       copy the run into <component>/runs/<run>: no .env, keys, virtualenvs, node_modules or
                build output; home paths replaced by ~; stops if a secret scanner (gitleaks) finds anything
 
+AI risk: before any step, also with --from or --only, the run checks the governance ai_risk declaration
+(pipeline/ai_risk.py, guidelines/ai-risk.yaml, provisional) and stops when it does not pass; RUN.json
+keeps the classification, and the report step adds an 'AI use' section with the acknowledgement line.
+
 State: RUN.json gets a "steps" entry per step (status, start, end, seconds) and, for agents, the model,
 cost in USD, turns and session id. Agent transcripts' final answers are kept in <run>/logs/.
 
@@ -60,6 +64,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from project import CFG, ENGINE, ROOT, component_dir  # noqa: E402
+import ai_risk  # noqa: E402
 
 PIPE = ENGINE / "pipeline"
 STEPS = ["prepare", "write", "review", "stack", "suite", "ui", "store_down", "scans", "fuzz", "load",
@@ -362,8 +367,25 @@ class Run:
             raise RuntimeError("step 70b gave no report (no title line, too few sections or too short); REPORT.md is left as it was")
         if not self.dry:
             m = re.search(r"^# .*$", text, re.M)
-            (self.dir / "report/REPORT.md").write_text(self.before_summary(text, m.group(0) if m else ""), encoding="utf-8")
+            body = self.before_summary(text, m.group(0) if m else "").rstrip() + "\n\n" + self.ai_use_section()
+            (self.dir / "report/REPORT.md").write_text(body, encoding="utf-8")
             self.mark("report", report_70b=rec)
+
+    def ai_use_section(self):
+        """Added by the engine, not by 70b: the AI risk classification of this run and the CNECT acknowledgement line."""
+        ok, errors, warnings, s = ai_risk.check(self.prof)
+        models = sorted({v.get("model") for st in (self.state().get("steps") or {}).values()
+                         for v in st.values() if isinstance(v, dict) and v.get("model")})
+        lines = ["## AI use", "",
+                 f"Added by the engine (pipeline/run.py), not by an agent. Classification {ai_risk.NOTE}.", "",
+                 f"- EU AI Act tier of the system built: {s.get('ai_act_tier', '?')}",
+                 f"- Data level fed to AI: {s.get('data_level', '?')} ({s.get('data_level_name', '?')})",
+                 f"- Providers: {', '.join(f'{p} ({c})' for p, c in (s.get('providers') or {}).items()) or 'none'}",
+                 f"- Models used by the agent steps: {', '.join(models) or 'default'}",
+                 f"- Confirmed by: {s.get('confirmed_by') or 'nobody yet'}",
+                 "- Last human eye: this report and the build are AI output until a person has checked them (CNECT condition 6).",
+                 "", ai_risk.acknowledgement(models), ""]
+        return "\n".join(lines)
 
     def s_export(self):
         dest = self.comp / "runs" / self.name
@@ -418,6 +440,15 @@ def main():
         if missing:
             sys.exit(f"--from {a.start}: these earlier steps are not done: {missing}")
     print(f"run {r.dir}{' (dry run)' if a.dry_run else ''}")
+    ok, errors, warnings, summary = ai_risk.check(r.prof)
+    for w in warnings:
+        print(f"  AI risk warning: {w}")
+    if not ok:
+        sys.exit("AI risk check not passed (pipeline/ai_risk.py):\n  " + "\n  ".join(errors))
+    if r.dir.exists() and not a.dry_run:
+        st = r.state()
+        st["ai_risk"] = summary
+        (r.dir / "RUN.json").write_text(json.dumps(st, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     for s in steps:
         if s == "prepare" and r.dir.exists() and not a.dry_run:
             print("prepare: workspace exists, skipped")
@@ -432,6 +463,7 @@ def main():
             sys.exit(f"step {s} failed: {e}\nResume with: ./factory run {a.component} {a.run} --from {s}")
         if s == "prepare":
             r.mark(s, start=datetime.datetime.fromtimestamp(t0).isoformat(timespec="seconds"))
+            r.mark(s, ai_risk=summary)
         r.mark(s, status="done", end=now(), seconds=round(time.time() - t0))
     if not a.dry_run:
         st = r.state().get("steps", {})

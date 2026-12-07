@@ -185,6 +185,33 @@ Today the factory runs on one laptop, with one AI vendor for both writers. To ru
 
 The sandbox is thrown away and rebuilt from a script, holds no secrets, and reaches only the model API, the Git platform and the package mirror.
 
+### AI risk, set in the governance layer and checked per run
+
+The AI risk classification belongs to the governance ring, not to a component: it is set once by the people who own governance, in the project's `governance/ai-risk.yaml`, and every component inherits it. A component may only make it stricter in its `build.yaml` (`ai_risk`, for example a higher `data_level` for a run fed with Jira content); a looser value is refused. `project.yaml` `ai_risk` is read as the governance value when the file is absent.
+
+```yaml
+# governance/ai-risk.yaml
+ai_risk:
+  ai_act_tier: minimal   # the EU AI Act tier of the system built: prohibited, high-risk, limited, minimal
+  data_level: 1          # what the run feeds to AI: 1 PA, 2 Commission use, 3 SNC, 4 EU classified
+  rationale: why these two values
+  confirmed_by: the person who checked it
+  account: corporate     # corporate accounts, not personal ones
+```
+
+The gate of step 30b ([`pipeline/ai_risk.py`](./pipeline/ai_risk.py), called by [`check_gate.py`](./pipeline/check_gate.py)) and `run.py`, before any step, refuse the run when the governance declaration is missing or a component loosens it, the tier is prohibited, the data level is 4, a high-risk tier or level 3 has no `confirmed_by`, the account is personal, or a model, provider or tool in `build.yaml` is not allowed at the declared level. The allow-list is [`guidelines/ai-risk.yaml`](./guidelines/ai-risk.yaml); a project can override it.
+
+| Data level | Examples | Providers allowed |
+|---|---|---|
+| 1 Publicly available (PA) | published specs and code (EUPL), published pages | external with a corporate account, cleared corporate services, Commission internal, local |
+| 2 Commission use (CU) | Jira, Confluence, minutes, drafts | corporate services cleared for CU, Commission internal (GPT@EC, Mistral on AI@EC), local; no web tools |
+| 3 Sensitive non-classified (SNC) | personal data, unfixed security findings, offers | Commission internal cleared for SNC only (Mistral on AI@EC); no web tools; needs `confirmed_by` |
+| 4 EU classified | RESTREINT UE and higher | none: the run is refused |
+
+The four data levels are **provisional, to confirm against the AI@EC risk-level guidance**: they follow the Commission's information markings as the AI@EC Platform documentation uses them (each provider has a `max_level`: GPT@EC up to CU, the Mistral models also SNC), with the Commission's guide for staff on generative AI and CNECT's conditions for a contractor's use of AI (no non-public data in external tools, corporate accounts, a last human eye, an acknowledgement line). A data space component such as a Simpl-Open service is most likely `minimal` under the AI Act: it takes no decisions about natural persons, is not an Annex III use and does not talk to people as an AI. That is a working assumption, not legal advice.
+
+The final report gets an "AI use" section from the engine (not from an agent): the tier, the level, the providers and models, who confirmed it, the last-human-eye note and the acknowledgement line, for example `© European Union 2026. Some content was created using Claude Code (Anthropic, models sonnet).` Tests: [`pipeline/test_ai_risk.py`](./pipeline/test_ai_risk.py).
+
 ## Engine rules
 
 Next to each project's own guidelines, every project gets the engine rules ([`guidelines/rules.md`](./guidelines/rules.md), 177 rules, built by [`guidelines/build_rules.py`](./guidelines/build_rules.py)):
