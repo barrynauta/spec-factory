@@ -210,6 +210,8 @@ The gate of step 30b ([`pipeline/ai_risk.py`](./pipeline/ai_risk.py), called by 
 
 The four data levels are **provisional, to confirm against the AI@EC risk-level guidance**: they follow the Commission's information markings as the AI@EC Platform documentation uses them (each provider has a `max_level`: GPT@EC up to CU, the Mistral models also SNC), with the Commission's guide for staff on generative AI and CNECT's conditions for a contractor's use of AI (no non-public data in external tools, corporate accounts, a last human eye, an acknowledgement line). A data space component such as a Simpl-Open service is most likely `minimal` under the AI Act: it takes no decisions about natural persons, is not an Annex III use and does not talk to people as an AI. That is a working assumption, not legal advice.
 
+**To do:** obtain the official AI@EC risk-level guidance and which corporate services are cleared for Commission use, then confirm or correct the four data levels and the allow-list in `guidelines/ai-risk.yaml`; until then every gate report marks the classification provisional.
+
 The final report gets an "AI use" section from the engine (not from an agent): the tier, the level, the providers and models, who confirmed it, the last-human-eye note and the acknowledgement line, for example `© European Union 2026. Some content was created using Claude Code (Anthropic, models sonnet).` Tests: [`pipeline/test_ai_risk.py`](./pipeline/test_ai_risk.py).
 
 ## Engine rules
