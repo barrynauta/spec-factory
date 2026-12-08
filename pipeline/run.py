@@ -5,6 +5,9 @@
   ./factory run <component> <run> --from fuzz     resume from a step (earlier steps must be done)
   ./factory run <component> <run> --only scans    one step (or a comma-separated list)
   ./factory run <component> <run> --dry-run       print the plan and the commands, change nothing
+  ./factory run <component> <run> --agents F.yaml  lay an agents section over build.yaml for this run
+                                                  (a local model: provider ollama-local, model ollama/<name>,
+                                                  env ANTHROPIC_BASE_URL=http://localhost:11434)
 
 Steps (agents run headless through the Claude Code CLI, `claude -p`):
 
@@ -86,9 +89,16 @@ def brief(md_file, heading):
 
 
 class Run:
-    def __init__(self, comp_name, run_name, dry):
+    def __init__(self, comp_name, run_name, dry, agents_file=None):
         self.comp_name, self.comp, self.dry = comp_name, component_dir(comp_name), dry
         self.prof = yaml.safe_load((self.comp / "build.yaml").read_text(encoding="utf-8"))
+        if agents_file:
+            # --agents FILE: an agents section laid over the component's, for one run (a local model, say),
+            # without changing build.yaml. The AI risk check sees the result.
+            ov = yaml.safe_load(Path(agents_file).expanduser().read_text(encoding="utf-8")) or {}
+            ov = ov.get("agents", ov)
+            ca = self.prof.get("agents") or {}
+            self.prof["agents"] = {**ca, **ov, "models": {**(ca.get("models") or {}), **(ov.get("models") or {})}}
         runs_root = Path(CFG.get("runs", "~/src/spec-factory-runs")).expanduser()
         self.runs_root = runs_root
         self.dir = runs_root / f"{CFG.get('name', 'project').lower().replace(' ', '-')}-{comp_name}-{run_name}"
@@ -139,6 +149,12 @@ class Run:
     def agent(self, step, label, prompt, own, resume=None, model_key=None, project_ok=False):
         """One headless agent call. own: the folders it may use. Returns (text, record)."""
         model = (self.ag.get("models") or {}).get(model_key or label) or self.ag.get("model") or ""
+        # A local model is named ollama/<name> for the AI risk allow-list; the CLI gets <name>. agents.env
+        # points the CLI at the local server (ANTHROPIC_BASE_URL). The CLI's cost figure for a model it does
+        # not know is made up: a local run records 0 and sets no budget cap.
+        local = self.ag.get("provider") == "ollama-local"
+        cli_model = model.split("/", 1)[1] if model.startswith("ollama/") else model
+        env = {**os.environ, **{k: str(v) for k, v in (self.ag.get("env") or {}).items()}}
         # disableAllHooks: the user's own hooks (session logs, start-up context) must not run inside a factory agent.
         settings = {"disableAllHooks": True, "permissions": {"deny": self.deny_rules(own, project_ok)}}
         cmd = [self.ag.get("command", "claude"), "-p", HEADLESS + prompt, "--output-format", "json",
@@ -147,9 +163,9 @@ class Run:
                "--settings", json.dumps(settings)]
         for d in own:
             cmd += ["--add-dir", str(d)]
-        if model:
-            cmd += ["--model", model]
-        if self.ag.get("max_budget_usd"):
+        if cli_model:
+            cmd += ["--model", cli_model]
+        if self.ag.get("max_budget_usd") and not local:
             cmd += ["--max-budget-usd", str(self.ag["max_budget_usd"])]
         if resume:
             cmd += ["--resume", resume]
@@ -158,14 +174,14 @@ class Run:
             return "", {}
         self.logs.mkdir(parents=True, exist_ok=True)
         t0 = time.time()
-        r = subprocess.run(cmd, cwd=own[0], capture_output=True, text=True)
+        r = subprocess.run(cmd, cwd=own[0], env=env, capture_output=True, text=True)
         try:
             out = json.loads(r.stdout)
         except json.JSONDecodeError:
             raise RuntimeError(f"agent {label}: no JSON answer (exit {r.returncode})\n{r.stderr[-2000:]}")
         text = out.get("result", "")
         (self.logs / f"{label}.md").write_text(text, encoding="utf-8")
-        rec = {"model": model or "default", "cost_usd": out.get("total_cost_usd"), "turns": out.get("num_turns"),
+        rec = {"model": model or "default", "cost_usd": 0.0 if local else out.get("total_cost_usd"), "turns": out.get("num_turns"),
                "seconds": round(time.time() - t0), "session_id": out.get("session_id"), "is_error": out.get("is_error")}
         if out.get("is_error") or r.returncode != 0:
             raise RuntimeError(f"agent {label} ended with an error: {text[-1500:]}")
@@ -185,7 +201,7 @@ class Run:
         self.sh([sys.executable, PIPE / "prepare_run.py", self.comp_name, self.name, "--runs", str(self.runs_root)])
 
     def s_write(self):
-        """Steps 40 and 50 in parallel."""
+        """Steps 40 and 50, in parallel unless agents.parallel is 1."""
         jobs = {"write_tests": (brief("40-test-writer.md", "## Brief for a fresh agent"), [self.dir / "tests"]),
                 "write_code": (brief("50-code-writer.md", "## Brief for a fresh agent"), [self.dir / "build"])}
         if self.dry:
@@ -201,11 +217,13 @@ class Run:
             if any((own[0] / "work").iterdir()):
                 jobs[k] = (b + "\nNote: `work/` already holds a partial result of an earlier attempt of this step that was "
                                "interrupted. Check what is there, keep what is sound, and finish the task.\n", own)
-        with cf.ThreadPoolExecutor(2) as ex:
-            fut = {k: ex.submit(self.agent, "write", k, self.fill(b), own) for k, (b, own) in jobs.items()}
-            for k, f in fut.items():
+        # agents.parallel: 1 runs the two writers one after the other. A local server with one slot would
+        # otherwise switch between two long conversations and lose its prompt cache on every turn.
+        with cf.ThreadPoolExecutor(int(self.ag.get("parallel", 2))) as ex:
+            fut = {ex.submit(self.agent, "write", k, self.fill(b), own): k for k, (b, own) in jobs.items()}
+            for f in cf.as_completed(fut):
                 _, rec = f.result()
-                self.mark("write", **{k: rec})
+                self.mark("write", **{fut[f]: rec})
 
     def s_review(self):
         rev_dir = self.dir / "tests/review"
@@ -429,8 +447,9 @@ def main():
     ap.add_argument("--from", dest="start", choices=STEPS)
     ap.add_argument("--only")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--agents", help="a YAML agents section laid over build.yaml for this run (for example a local model)")
     a = ap.parse_args()
-    r = Run(a.component, a.run, a.dry_run)
+    r = Run(a.component, a.run, a.dry_run, a.agents)
     steps = a.only.split(",") if a.only else STEPS[STEPS.index(a.start):] if a.start else STEPS
     bad = [s for s in steps if s not in STEPS]
     if bad:
@@ -448,6 +467,8 @@ def main():
     if r.dir.exists() and not a.dry_run:
         st = r.state()
         st["ai_risk"] = summary
+        if a.agents:
+            st["agents_overlay"] = {"file": a.agents, "agents": {k: v for k, v in r.ag.items() if k != "env"}}
         (r.dir / "RUN.json").write_text(json.dumps(st, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     for s in steps:
         if s == "prepare" and r.dir.exists() and not a.dry_run:
@@ -464,6 +485,8 @@ def main():
         if s == "prepare":
             r.mark(s, start=datetime.datetime.fromtimestamp(t0).isoformat(timespec="seconds"))
             r.mark(s, ai_risk=summary)
+            if a.agents:
+                r.mark(s, agents_overlay={"file": a.agents, "agents": {k: v for k, v in r.ag.items() if k != "env"}})
         r.mark(s, status="done", end=now(), seconds=round(time.time() - t0))
     if not a.dry_run:
         st = r.state().get("steps", {})
