@@ -362,7 +362,13 @@ class Run:
         shutil.copy(src, self.dir / "report/load.json")
 
     def s_verify(self):
-        self.sh([sys.executable, PIPE / "verify.py", self.comp_name, str(self.dir)])
+        # Exit 3: a bug came back or a regression has no scenario. The run goes on, so 70c and 70b still write
+        # the design review and the report, but it is not accepted (verification.md says why).
+        r = self.sh([sys.executable, PIPE / "verify.py", self.comp_name, str(self.dir)], check=False)
+        if r.returncode not in (0, 3):
+            raise RuntimeError(f"verify.py failed ({r.returncode})\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}")
+        if r.returncode == 3:
+            print("  ACCEPTANCE BLOCKED by regressions: " + r.stderr.strip().splitlines()[-1])
 
     def s_design(self):
         text, rec = self.agent("design", "design_70c", self.fill(brief("70-verify.md", "## 70c: brief")), [self.dir / "build"])
