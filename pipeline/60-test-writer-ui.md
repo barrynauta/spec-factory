@@ -20,6 +20,7 @@ You are the **UI test writer** of a spec-driven software factory. The suite in `
 2. Accessibility: one scenario per main page that runs an axe check (WCAG 2.1 AA) and reports violations; tag `@a11y`.
 3. Add `./run.sh ui` to the suite's `run.sh` (behave JSON to `reports/ui.json`), run it against the build, and start every run without stored browser sessions.
 4. For each failure: a test-writer bug (fix it), or a difference between the build and the specs or decisions (keep the scenario as it is and list it).
+5. After an action the UI may read again before it shows its final text (a status read after an error). Wait for the expected text with a timeout; never read the dialog once, at the moment the error appears. In Off-boarding run 6 one scenario failed once in the stability rerun that way.
 
 ### Final report (under 250 words)
 
