@@ -22,6 +22,7 @@ You are the **code writer** of a spec-driven software factory. Build one compone
 - `input/rules.json`: the rules for building (engine and project): architecture (MACH, microservices), API (Belgif and the project's API rules), security (OWASP), coding and operations. Follow them; where you cannot, say so in `DEVIATIONS.md`.
 - `input/build.yaml`: the fixed stack, ports, identity provider and finish line.
 - `input/cdm/`, when present: the conceptual data model of the component (and of components it relies on), as the specs' sources name it. Trace your logical data model to it and use its class names where the glossary does not decide otherwise.
+- `input/regressions/REGRESSIONS.md`, when present: the bugs earlier builds had, with what the right behaviour is. Avoid each one; the suite checks every one of them again.
 - `input/reuse-catalogue.yaml`, when present: what the project already offers per capability (products, shared services, libraries). Reuse it before you build anything it covers (`REUSE-05`).
 
 ### What to deliver, in `work/`

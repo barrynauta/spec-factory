@@ -99,6 +99,13 @@ def main():
     rule_rows = {r: stat(lst) for r, lst in sorted(by["rule"].items())}
     unknown_ac = sorted(set(by["ac"]) - set(live))
     tot = stat(sc)
+    # Regressions: scenarios tagged @regression, one REG- id each; every REG id in the register needs one.
+    reg_sc = [s for s in sc if "regression" in s["tags"]]
+    reg_md = comp / "regressions" / "REGRESSIONS.md"
+    reg_ids = sorted(set(re.findall(r"^\| (REG-\d+) \|", reg_md.read_text(encoding="utf-8"), re.M))) if reg_md.exists() else []
+    reg_tested = {t for s in reg_sc for t in s["tags"] if t.startswith("REG-")}
+    reg_failed = sorted({t for s in reg_sc if s["status"] == "failed" for t in s["tags"] if t.startswith("REG-")})
+    reg_missing = [i for i in reg_ids if i not in reg_tested]
     summary = {
         "component": a.component, "run": run.name, "result_files": [str(p) for p in results],
         "scenarios": tot["scenarios"], "passed": tot["passed"], "failed": tot["failed"],
@@ -112,6 +119,9 @@ def main():
         "decisions_all_passing": sum(1 for v in dec_rows.values() if v["scenarios"] and v["passed"] == v["scenarios"]),
         "rules_tested": len(rule_rows),
         "tags_naming_unknown_criteria": unknown_ac,
+        "regressions": len(reg_ids), "regression_scenarios": len(reg_sc),
+        "regression_scenarios_passed": sum(s["status"] == "passed" for s in reg_sc),
+        "regressions_failed": reg_failed, "regressions_without_a_scenario": reg_missing,
     }
     out = run / "report"
     out.mkdir(exist_ok=True)
@@ -129,7 +139,12 @@ def main():
           f"| Live criteria with all scenarios passing | {pct(summary['criteria_all_passing'], len(live))} |",
           f"| Decisions with a scenario | {pct(summary['decisions_with_a_scenario'], len(decisions))} |",
           f"| Decisions with all scenarios passing | {pct(summary['decisions_all_passing'], len(decisions))} |",
-          f"| Rules tested | {len(rule_rows)} |", ""]
+          f"| Rules tested | {len(rule_rows)} |",
+          f"| Regression scenarios passed | {pct(summary['regression_scenarios_passed'], len(reg_sc))}; regressions in the register {len(reg_ids)} |", ""]
+    if reg_failed:
+        md += ["A bug came back (regressions failing): " + ", ".join(reg_failed), ""]
+    if reg_missing:
+        md += ["Regressions without a scenario in this suite: " + ", ".join(reg_missing), ""]
     if unknown_ac:
         md += ["Tags naming criteria that are not live: " + ", ".join(unknown_ac), ""]
     md += ["## Failed scenarios", "", "| Feature | Scenario | Tags |", "|---|---|---|"]

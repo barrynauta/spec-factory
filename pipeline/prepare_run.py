@@ -13,6 +13,10 @@ apply to building (engine and project rules whose steps include 40, 50 or 60), a
 component's build profile (build.yaml). The test workspace also gets the inventory with
 the acceptance criteria ids, so every scenario can name the criterion it checks.
 
+Regressions: every bug a run, the real stack or a person found stays a test (REG- ids in the
+component's regressions/ folder). The test workspace gets the scenarios; the build workspace
+only the register, so the code writer knows the pitfall without seeing a test.
+
 The gate of step 30 must pass first.
 
 Run: ./factory prepare_run <component> <run-name> [--runs ~/src/spec-factory-runs]
@@ -52,6 +56,13 @@ def main():
         for f in ("decisions.json", "decisions.md", "glossary.md"):
             shutil.copy(comp / "decisions" / f, inp / "decisions" / f)
         shutil.copy(comp / "build.yaml", inp / "build.yaml")
+        reg = comp / "regressions"
+        if reg.exists():
+            if part == "tests":
+                shutil.copytree(reg, inp / "regressions")
+            elif (reg / "REGRESSIONS.md").exists():
+                (inp / "regressions").mkdir()
+                shutil.copy(reg / "REGRESSIONS.md", inp / "regressions" / "REGRESSIONS.md")
         cat = CFG.get("reuse_catalogue")
         if part == "build" and cat and (ROOT / cat).exists():
             shutil.copy(ROOT / cat, inp / "reuse-catalogue.yaml")  # REUSE-05: what the project already offers

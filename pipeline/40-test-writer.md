@@ -24,6 +24,7 @@ You are the **test writer** of a spec-driven software factory. Write a black-box
 - `input/rules.json`: the rules that apply to building (engine and project rules). Test the ones a black-box test can observe: error format, status codes, headers, limits, authentication and authorisation (for example the `OWA-` rules), health and limits (`NFR-04`, `NFR-07`).
 - `input/cdm/`, when present: the conceptual data model, for the domain terms only; the decisions and the glossary win.
 - `input/build.yaml`: the build profile: test harness, how to get tokens, environment variables, ports.
+- `input/regressions/`, when present: `REGRESSIONS.md` (the register) and `features/`: one scenario or more for every bug an earlier run, the real stack or a person found. They are part of every suite from now on (see below).
 
 ### What to write, in `work/`
 
@@ -50,6 +51,14 @@ You are the **test writer** of a spec-driven software factory. Write a black-box
 - Stubs keep state where a criterion reads again after a change (a status after an off-boarding, a list after a delete): the stub answers the changed value after the call that changes it. A stateless stub that answers a fixed value makes "as read again" criteria untestable.
 - Time-bound checks (token expiry, lock expiry, retention) need short times in the test environment. Take them from the build profile (for example a test client with a short access-token lifespan). If the profile gives none, write the scenario, tag it `@wip`, and list the missing environment setting as a question in `COVERAGE.md`; do not wait out a production lifespan.
 - Check the suite without a running system: it parses and has no undefined steps (for behave: `behave --dry-run`).
+
+### Regression scenarios
+
+Every bug found once is a test from then on, because the code is generated again each run and an old bug can come back (the accessibility fault of Off-boarding run 4 came back in run 5).
+
+- Take every scenario of `input/regressions/features/` into the suite, in `features/regression.feature` or next to the feature it belongs to. Keep its tags (`@regression`, its `@REG-nnn`, its criterion and decision tags) and what it checks; adapt only the wording of the steps to your step library, and implement the steps.
+- Never drop a regression scenario. If a decision of this run contradicts one, keep it, tag it `@wip`, and list it in `COVERAGE.md` with the decision id: only the orchestrator retires a regression, in the register.
+- Every REG id of the register needs at least one scenario; step 70 reports the ones without.
 
 ### After this step
 
