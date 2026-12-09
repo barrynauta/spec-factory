@@ -530,6 +530,8 @@ def main():
         rel_api = f.relative_to(specs / "api")
         if entries and rel_api.parts[0] in entries and "/".join(rel_api.parts[1:]) not in entries[rel_api.parts[0]]:
             continue  # references, -itb copies or older versions: not where the operations are counted
+        if not re.search(r"(?m)^paths:", f.read_text(errors="ignore")):
+            continue  # a components-only file that the entry file refers to ($ref): no operations of its own
         name = rel_api.parts[0] if len(rel_api.parts) > 1 else f.stem
         a, iss = parse_openapi(f, name)
         apis.append(a)
