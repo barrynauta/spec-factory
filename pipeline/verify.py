@@ -56,7 +56,7 @@ def scenarios(paths):
         if s["status"] not in ("passed", "failed"):
             s["status"] = "skipped"      # untested, undefined and the like are no result
         if key not in merged or s["status"] != "skipped":
-            merged[key] = s
+            merged[key] = {**s, "key": "|".join(map(str, key))}
     return [{k: v for k, v in s.items() if k != "_src"} for s in merged.values()]
 
 
@@ -93,6 +93,17 @@ def main():
     # dry-run.json is a behave dry run: every scenario "untested", never a result (run 8 of the first project).
     results = a.results or sorted(p for p in (run / "tests/work/reports").glob("*.json") if p.name != "dry-run.json")
     sc = scenarios(results)
+    # Stability (9 Dec 2026): the rerun step runs the suite a second time on the same build, into
+    # reports/rerun/. A scenario whose result differs between the two runs is unstable: it counts as
+    # failed, never as a pass, and is listed for review.
+    rerun = sorted((run / "tests/work/reports/rerun").glob("*.json")) if not a.results else []
+    second = {s["key"]: s["status"] for s in scenarios(rerun)} if rerun else {}
+    flaky = []
+    for s in sc:
+        r2 = second.get(s["key"])
+        if r2 in ("passed", "failed") and s["status"] in ("passed", "failed") and r2 != s["status"]:
+            flaky.append(f"{s['feature']}: {s['name']} ({s['status']}, then {r2})")
+            s["status"], s["flaky"] = "failed", True
     inv = json.loads((comp / "inventory/inventory.json").read_text(encoding="utf-8"))
     decisions = json.loads((comp / "decisions/decisions.json").read_text(encoding="utf-8"))
     rules = load_rules()
@@ -153,6 +164,7 @@ def main():
         "regressions_failed": reg_failed, "regressions_without_a_scenario": reg_missing,
         "regressions_retired": reg_retired, "regressions_retired_without_a_valid_decision": reg_bad_retire,
         "acceptance": "blocked" if blocked else "not blocked by regressions",
+        "rerun": bool(rerun), "unstable_scenarios": flaky,
     }
     out = run / "report"
     out.mkdir(exist_ok=True)
@@ -179,6 +191,7 @@ def main():
           f"| Decisions with a scenario | {pct(summary['decisions_with_a_scenario'], len(decisions))} |",
           f"| Decisions with all scenarios passing | {pct(summary['decisions_all_passing'], len(decisions))} |",
           f"| Rules tested | {len(rule_rows)} |",
+          f"| Unstable scenarios (result changed in the second run) | " + (f"{len(flaky)}, counted as failed |" if rerun else "not measured: no second run |"),
           f"| Regression scenarios passed | {pct(summary['regression_scenarios_passed'], len(reg_sc))}; regressions in the register {len(reg_ids)} |", ""]
     if reg_failed:
         md += ["A bug came back (regressions failing): " + ", ".join(reg_failed), ""]
@@ -189,6 +202,8 @@ def main():
     if reg_bad_retire:
         md += ["Retired by a decision that does not exist or is not approved or confirmed by a person, so still live: "
                + ", ".join(f"{i} ({d})" for i, d in reg_bad_retire.items()), ""]
+    if flaky:
+        md += ["Unstable scenarios, counted as failed until reviewed: "] + [f"- {x}" for x in flaky] + [""]
     if unknown_ac:
         md += ["Tags naming criteria that are not live: " + ", ".join(unknown_ac), ""]
     md += ["## Failed scenarios", "", "| Feature | Scenario | Tags |", "|---|---|---|"]

@@ -72,7 +72,7 @@ from project import CFG, ENGINE, ROOT, component_dir  # noqa: E402
 import ai_risk  # noqa: E402
 
 PIPE = ENGINE / "pipeline"
-STEPS = ["prepare", "write", "review", "stack", "suite", "ui", "store_down", "scans", "fuzz", "load",
+STEPS = ["prepare", "write", "review", "stack", "suite", "ui", "rerun", "store_down", "scans", "fuzz", "load",
          "verify", "design", "report", "export"]
 HEADLESS = ("You run headless as one step of an automated pipeline. Nobody can answer questions: decide, "
             "note your assumptions where the brief asks for them, and finish the task. ")
@@ -297,6 +297,38 @@ class Run:
             self.suite("api")
         self.check_api_ran()
         self.suite("ui")
+
+    def s_rerun(self):
+        """Run the API and UI suites a second time on the same build (9 Dec 2026). The second results go to
+        reports/rerun/; the first stay where they are. verify.py counts a scenario whose result changed as
+        unstable and failed. Off with build.yaml tests.rerun: false."""
+        if (self.prof.get("tests") or {}).get("rerun") is False or self.dry:
+            return
+        rep = self.dir / "tests/work/reports"
+        first = {p.name: p.read_bytes() for p in rep.glob("*.json")}
+        keep = self.dir / "tests/work/reports-first-dirs"     # screenshots and axe results of the first run
+        if keep.exists():
+            shutil.rmtree(keep)
+        for d in [p for p in rep.iterdir() if p.is_dir() and p.name != "rerun"]:
+            shutil.copytree(d, keep / d.name)
+        out = rep / "rerun"
+        if out.exists():
+            shutil.rmtree(out)
+        out.mkdir(parents=True)
+        try:
+            for mode in ("api", "ui"):
+                self.suite(mode)
+                src = rep / f"{mode}.json"
+                if src.exists() and (mode + ".json") in first:
+                    shutil.copy(src, out / src.name)
+        finally:
+            for name, data in first.items():
+                (rep / name).write_bytes(data)
+            if keep.exists():
+                for d in keep.iterdir():
+                    shutil.rmtree(rep / d.name, ignore_errors=True)
+                    shutil.move(str(d), rep / d.name)
+                shutil.rmtree(keep)
 
     def s_store_down(self):
         w = self.dir / "build/work"
