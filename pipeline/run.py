@@ -46,6 +46,8 @@ per key, and its models per step):
     allowed_tools: [Bash, Read, Edit, Write, Glob, Grep]
     max_budget_usd: 0                 # per agent call; 0 = no limit
     deny_paths: []                    # extra paths no agent may read, for example upstream source code
+    mcp_servers: {}                   # MCP servers an agent may use (an mcpServers map); default none: the
+                                      # user's own servers and connectors are never loaded (--strict-mcp-config)
 
 Isolation: each agent gets deny rules for the other workspace, the other runs, the project folder and
 the deny_paths. The rules cover the file tools; a shell command could still read a denied path, so the
@@ -160,7 +162,10 @@ class Run:
         cmd = [self.ag.get("command", "claude"), "-p", HEADLESS + prompt, "--output-format", "json",
                "--permission-mode", self.ag.get("permission_mode", "acceptEdits"),
                "--allowedTools", *self.ag.get("allowed_tools", ["Bash", "Read", "Edit", "Write", "Glob", "Grep"]),
-               "--settings", json.dumps(settings)]
+               "--settings", json.dumps(settings),
+               # No MCP servers or claude.ai connectors of the user (mail, chat, notes, health): only the ones
+               # agents.mcp_servers names, by default none.
+               "--strict-mcp-config", "--mcp-config", json.dumps({"mcpServers": self.ag.get("mcp_servers") or {}})]
         for d in own:
             cmd += ["--add-dir", str(d)]
         if cli_model:
