@@ -121,10 +121,10 @@ def main():
         where = str(p.relative_to(work))
         for a, v in (fe.get("packages") or {}).items():
             found = d.get(a)
-            add("frontend", f"{a} ({where})", str(v), found or "missing", found is not None and found.lstrip("^~=") == str(v))
-        for a, v in (fe.get("test") or {}).items():
+            add("frontend", f"{a} ({where})", str(v), found or "missing", found is not None and found.lstrip("^~=") == str(v).lstrip("^~="))
+        for a, v in {**(fe.get("test") or {}), **(fe.get("build") or {})}.items():
             found = d.get(a)
-            add("frontend", f"{a}", str(v), found or "missing", found is not None and found.lstrip("^~=") == str(v))
+            add("frontend", f"{a}", str(v), found or "missing", found is not None and found.lstrip("^~=") == str(v).lstrip("^~="))
         for bad in fe.get("not_used") or []:
             k = bad.split()[0].lower()
             if k in ("vue",):
