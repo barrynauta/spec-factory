@@ -55,6 +55,17 @@ def main():
         (inp / "decisions").mkdir(parents=True)
         for f in ("decisions.json", "decisions.md", "glossary.md"):
             shutil.copy(comp / "decisions" / f, inp / "decisions" / f)
+        # A dropped decision is not built and not tested: it leaves the writers' copy (9 Dec 2026).
+        raw = json.loads((comp / "decisions" / "decisions.json").read_text())
+        items = raw["decisions"] if isinstance(raw, dict) else raw
+        gone = [d["id"] for d in items if str(d.get("status", "")).startswith("dropped")]
+        if gone:
+            keep = [d for d in items if d["id"] not in gone]
+            out = {**raw, "decisions": keep} if isinstance(raw, dict) else keep
+            (inp / "decisions" / "decisions.json").write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
+            with open(inp / "decisions" / "decisions.md", "a") as fh:
+                fh.write("\n\n## Dropped decisions\n\nNot built and not tested; they are not in decisions.json: "
+                         + ", ".join(gone) + ". Where they appear above, ignore them.\n")
         shutil.copy(comp / "build.yaml", inp / "build.yaml")
         reg = comp / "regressions"
         if reg.exists():
