@@ -2,7 +2,7 @@
 """Step 70a (part): check a build against the project's technology stack.
 
 The stack is part of the specifications (the outer layer, next to the API and coding guidelines):
-project.yaml `technology_stack` names a YAML file with the parent, framework, libraries and versions,
+the component's build.yaml (or project.yaml as default) `technology_stack` names a YAML file with the parent, framework, libraries and versions,
 the frontend packages and the repository layout (added 9 Dec 2026, after Off-boarding run 5 chose
 its own Spring Boot version, router and UI framework).
 
@@ -25,7 +25,7 @@ from pathlib import Path
 
 import yaml
 
-from project import CFG, ROOT, engine_ref  # noqa: E402
+from project import CFG, ROOT, component_dir, engine_ref  # noqa: E402
 
 NS = {"m": "http://maven.apache.org/POM/4.0.0"}
 
@@ -57,11 +57,13 @@ def item(x):
 
 def main():
     comp, run = sys.argv[1], Path(sys.argv[2]).expanduser()
-    rel = CFG.get("technology_stack")
+    # The component's build.yaml names its domain's stack; project.yaml may give a default.
+    rel = (yaml.safe_load((component_dir(comp) / "build.yaml").read_text(encoding="utf-8")) or {}).get("technology_stack") \
+        or CFG.get("technology_stack")
     out = run / "report"
     out.mkdir(parents=True, exist_ok=True)
     if not rel or not (ROOT / rel).exists():
-        (out / "stack.md").write_text("# Technology stack check\n\nNo `technology_stack` in project.yaml: not checked.\n")
+        (out / "stack.md").write_text("# Technology stack check\n\nNo `technology_stack` in build.yaml or project.yaml: not checked.\n")
         print("no technology_stack in project.yaml: not checked")
         return
     st = yaml.safe_load((ROOT / rel).read_text(encoding="utf-8"))

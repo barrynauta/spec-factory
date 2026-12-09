@@ -65,7 +65,9 @@ def main():
                 shutil.copy(reg / "REGRESSIONS.md", inp / "regressions" / "REGRESSIONS.md")
         # The technology stack (outer layer of the specifications, 9 Dec 2026): both writers get it, the code
         # writer to build on it, the test writers to know the UI framework and the repository layout.
-        stk = CFG.get("technology_stack")
+        # Per component (build.yaml), since upstream domains differ (participant management Angular and EUI, data Vue);
+        # project.yaml may give a default.
+        stk = (yaml.safe_load((comp / "build.yaml").read_text(encoding="utf-8")) or {}).get("technology_stack") or CFG.get("technology_stack")
         if stk and (ROOT / stk).exists():
             shutil.copy(ROOT / stk, inp / "technology-stack.yaml")
         cat = CFG.get("reuse_catalogue")
