@@ -63,6 +63,11 @@ def main():
             elif (reg / "REGRESSIONS.md").exists():
                 (inp / "regressions").mkdir()
                 shutil.copy(reg / "REGRESSIONS.md", inp / "regressions" / "REGRESSIONS.md")
+        # The technology stack (outer layer of the specifications, 9 Dec 2026): both writers get it, the code
+        # writer to build on it, the test writers to know the UI framework and the repository layout.
+        stk = CFG.get("technology_stack")
+        if stk and (ROOT / stk).exists():
+            shutil.copy(ROOT / stk, inp / "technology-stack.yaml")
         cat = CFG.get("reuse_catalogue")
         if part == "build" and cat and (ROOT / cat).exists():
             shutil.copy(ROOT / cat, inp / "reuse-catalogue.yaml")  # REUSE-05: what the project already offers

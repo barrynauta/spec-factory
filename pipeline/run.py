@@ -396,6 +396,12 @@ class Run:
     def s_verify(self):
         # Exit 3: a bug came back or a regression has no scenario. The run goes on, so 70c and 70b still write
         # the design review and the report, but it is not accepted (verification.md says why).
+        # Exit 4 of check_stack.py: the build does not follow the project's technology stack. Same rule: go on, not accepted.
+        s = self.sh([sys.executable, PIPE / "check_stack.py", self.comp_name, str(self.dir)], check=False)
+        if s.returncode not in (0, 4):
+            raise RuntimeError(f"check_stack.py failed ({s.returncode})\n{s.stdout[-2000:]}\n{s.stderr[-2000:]}")
+        if s.returncode == 4:
+            print("  ACCEPTANCE BLOCKED by the technology stack: " + s.stdout.strip().splitlines()[-1])
         r = self.sh([sys.executable, PIPE / "verify.py", self.comp_name, str(self.dir)], check=False)
         if r.returncode not in (0, 3):
             raise RuntimeError(f"verify.py failed ({r.returncode})\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}")

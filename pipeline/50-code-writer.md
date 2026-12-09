@@ -23,6 +23,7 @@ You are the **code writer** of a spec-driven software factory. Build one compone
 - `input/build.yaml`: the fixed stack, ports, identity provider and finish line.
 - `input/cdm/`, when present: the conceptual data model of the component (and of components it relies on), as the specs' sources name it. Trace your logical data model to it and use its class names where the glossary does not decide otherwise.
 - `input/regressions/REGRESSIONS.md`, when present: the bugs earlier builds had, with what the right behaviour is. Avoid each one; the suite checks every one of them again.
+- `input/technology-stack.yaml`, when present: the libraries, versions and repository layout every build of the project uses (part of the specifications, outer layer). Build on exactly this: the parent, the framework, the Simpl libraries, the required starters and the frontend packages at the versions given, and nothing it lists under `not_used`. Do not write by hand what a listed library does (no own router, HTTP client, OAuth client or logging format). Create the repository layout it requires per repository (backend and frontend each). A different library or version is allowed only when a decision in `input/decisions/` names it; `DEVIATIONS.md` alone is not enough. Step 70 checks the build against this file mechanically (`check_stack.py`).
 - `input/reuse-catalogue.yaml`, when present: what the project already offers per capability (products, shared services, libraries). Reuse it before you build anything it covers (`REUSE-05`).
 
 ### What to deliver, in `work/`

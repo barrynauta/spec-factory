@@ -9,7 +9,7 @@ decisions/glossary.md. Lists majors without a default (warning, not a failure).
 Level of each decision (field "level"): the lowest specification level that holds it, so a
 decision fed back into the specifications changes only that level. A business process changes
 only when someone reading it would draw it differently (a step, actor, handover or failure exit).
-Levels: bp-overview, bp-detailed, epic, l0, l1, story, contract, nfr, design, glossary,
+Levels: bp-overview, bp-detailed, epic, l0, l1, story, contract, nfr, guidelines, design, glossary,
 environment, method (see LEVELS). Field "bp_effect": none, confirms (matches a business process
 step, changes nothing) or failure-path (a candidate for the detailed business process view, for
 its owner to decide). Once any decision has a level, every decision needs a valid one; a
@@ -59,6 +59,7 @@ LEVELS = {
     "story": "Story criteria: concrete examples, labels and texts",
     "contract": "OpenAPI: fields, status codes, limits, error format",
     "nfr": "Non-functional requirements: quality targets",
+    "guidelines": "Outer layer, project-wide: API, coding and security guidelines and the technology stack (libraries, versions, repository layout)",
     "design": "Technical design: security, resilience, logging, integration mechanics",
     "glossary": "Glossary: terms and names",
     "environment": "Build and test environment only, not a specification",

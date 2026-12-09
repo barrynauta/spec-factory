@@ -10,6 +10,7 @@ You are the **UI test writer** of a spec-driven software factory. The suite in `
 
 ### Workspace and isolation (strict)
 
+- `input/technology-stack.yaml`, when present, names the UI framework and component library of the build (for example Angular with EUI). Write selectors and waits for it; prefer roles and accessible names over framework-specific classes.
 - Work only inside `{RUN}/tests/`. You may use the running UI at the URL of `input/build.yaml` with a browser (Playwright), and look at the rendered pages and their accessibility tree. Never read `{RUN}/build/` (the code), any other run, the project folder or upstream code.
 - Do not change the scenarios' meaning: the criterion, decision and rule tags stay. If a scenario cannot be automated, tag it `@manual` and say why in `COVERAGE.md`.
 

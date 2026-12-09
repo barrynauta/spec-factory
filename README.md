@@ -228,6 +228,10 @@ The questions a newcomer to testing would ask on the first day, answered honestl
 | 6 | Can someone else repeat a run and get the same result? | The inputs are frozen and recorded (`SOURCES.json`, `RUN.json`). The code differs per run, and that is the point: the code is disposable; the specifications, the tests and the output are what matter (Barry, 9 Dec 2026). | The claim is "same inputs, same tests pass", not "same code" | decided |
 | 7 | Who reads the generated code? | In the experiment nobody needs to: the code is disposable (question 6); an agent reviews the design (70c). | Beyond the experiment: a person reads all of the code, and a dedicated security scan runs on it. Human in the loop, always (Barry, 9 Dec 2026) | decided: not in the experiment, always later |
 
+## Technology stack, part of the specifications
+
+The libraries, their versions and the repository layout are part of the specifications: the outer layer, next to the API, coding and security guidelines (Barry, 9 Dec 2026). A project names its stack in `project.yaml` (`technology_stack: guidelines/technology-stack.yaml`), taken from the upstream components of the same domain and frozen with a date. `prepare_run.py` gives it to the code writer and the test writers; the code writer builds on exactly that stack. `check_stack.py` (step 70a) compares every `pom.xml` and `package.json` of the build with it, and checks the repository layout; a mismatch blocks acceptance like a returning bug, unless a decision a person approved allows it. Decisions about the stack have the level `guidelines`. Tested 9 Dec 2026: the upstream Identity Provider passes 46 of 46 checks, Off-boarding run 5 (built on a stack of its own choosing) 6 of 46.
+
 ## Engine rules
 
 Next to each project's own guidelines, every project gets the engine rules ([`guidelines/rules.md`](./guidelines/rules.md), 177 rules, built by [`guidelines/build_rules.py`](./guidelines/build_rules.py)):
