@@ -349,8 +349,10 @@ class Run:
             return
         if not self.dry:
             rep.mkdir(exist_ok=True)
-        self.sh([trivy, "fs", "--quiet", "--scanners", "vuln", "--severity", "HIGH,CRITICAL", "--format", "json",
-                 "-o", rep / "trivy-deps.json", self.dir / "build/work"])
+        # --offline-scan: no lookups on the public Maven site. Without it Trivy fetched missing pom files there and
+        # got blocked for 30 minutes (429, off-boarding run 6, 9 Dec 2026). The image scan below still reads the jars.
+        self.sh([trivy, "fs", "--quiet", "--offline-scan", "--scanners", "vuln", "--severity", "HIGH,CRITICAL",
+                 "--format", "json", "-o", rep / "trivy-deps.json", self.dir / "build/work"])
         # stack.sh images is written for people ("name:tag  digest", "(local build)", a heading): keep only the
         # words that are image references (Onboarding run 4 passed "(local" to Trivy and stopped, 9 Dec 2026).
         words = self.sh(["bash", "stack.sh", "images"], cwd=self.dir / "build/work").stdout.split()
