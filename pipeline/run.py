@@ -55,6 +55,7 @@ briefs' isolation rules stay the main line, and the deny rules are a second one.
 """
 import argparse
 import datetime
+import fcntl
 import hashlib
 import json
 import os
@@ -495,6 +496,31 @@ class Run:
         print(f"  {files} files exported" + ("" if gl else " (gitleaks not installed: only file names were checked)"))
 
 
+_RUN_LOCK = None  # kept open for the life of the process; the OS frees the lock when it ends, also on a crash
+
+
+def hold_run_lock(run_dir):
+    """One process per run. Several sessions (desktop, phone, another agent) may resume the same run;
+    two at once would share the workspace and the Docker stack. The lock is an flock on <run dir>.lock
+    beside the run folder, so it exists before prepare and needs no clean-up after a crash."""
+    global _RUN_LOCK
+    lock = Path(f"{run_dir}.lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    f = open(lock, "a+")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        f.seek(0)
+        held = f.read().strip() or "another process"
+        sys.exit(f"run {run_dir.name} is already running ({held}); not started. "
+                 f"Check with: pgrep -fl 'run.py' and wait for it to end.")
+    f.seek(0)
+    f.truncate()
+    f.write(f"pid {os.getpid()}, started {datetime.datetime.now().isoformat(timespec='seconds')}\n")
+    f.flush()
+    _RUN_LOCK = f
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("component")
@@ -505,6 +531,8 @@ def main():
     ap.add_argument("--agents", help="a YAML agents section laid over build.yaml for this run (for example a local model)")
     a = ap.parse_args()
     r = Run(a.component, a.run, a.dry_run, a.agents)
+    if not a.dry_run:
+        hold_run_lock(r.dir)
     steps = a.only.split(",") if a.only else STEPS[STEPS.index(a.start):] if a.start else STEPS
     bad = [s for s in steps if s not in STEPS]
     if bad:
