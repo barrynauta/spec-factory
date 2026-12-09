@@ -350,7 +350,13 @@ class Run:
             rep.mkdir(exist_ok=True)
         self.sh([trivy, "fs", "--quiet", "--scanners", "vuln", "--severity", "HIGH,CRITICAL", "--format", "json",
                  "-o", rep / "trivy-deps.json", self.dir / "build/work"])
-        imgs = self.sh(["bash", "stack.sh", "images"], cwd=self.dir / "build/work").stdout.split()
+        # stack.sh images is written for people ("name:tag  digest", "(local build)", a heading): keep only the
+        # words that are image references (Onboarding run 4 passed "(local" to Trivy and stopped, 9 Dec 2026).
+        words = self.sh(["bash", "stack.sh", "images"], cwd=self.dir / "build/work").stdout.split()
+        imgs = []
+        for w in words:
+            if re.fullmatch(r"[a-z0-9][\w.\-/:@]*", w) and (":" in w or "/" in w) and w not in imgs:
+                imgs.append(w)
         # Also every image the stack actually runs: a stack.sh that is not updated after a later pass (the UI in
         # Off-boarding run 1) must not keep an image out of the independent scan.
         proj = self.prof.get("compose_project")
