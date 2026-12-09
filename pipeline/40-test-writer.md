@@ -52,6 +52,21 @@ You are the **test writer** of a spec-driven software factory. Write a black-box
 - Time-bound checks (token expiry, lock expiry, retention) need short times in the test environment. Take them from the build profile (for example a test client with a short access-token lifespan). If the profile gives none, write the scenario, tag it `@wip`, and list the missing environment setting as a question in `COVERAGE.md`; do not wait out a production lifespan.
 - Check the suite without a running system: it parses and has no undefined steps (for behave: `behave --dry-run`).
 
+Lessons from Off-boarding run 6, where the suite, not the service, caused almost every failure:
+
+- Give the setup the state the criterion's GIVEN names, not a shortcut that looks like it. "After an interrupted attempt" means an attempt exists in the store; "P passes its checks" means every check can pass. A stub status alone made the service do what the story says for a different case.
+- Count calls in a shared stub journal only from the scenario's own start, or from a mark set after the setup's own calls. Hosts, users and ids from a pool are handed out again, and earlier scenarios' calls stay in the journal.
+- Calls made in parallel can reach the journal a moment after the answer: poll for up to two seconds before judging "called" or "not called".
+- A scenario that must observe something "while running" puts the delay after the event it waits for, not before it.
+- Write each path once relative to the base address; never repeat the base path (`/v1` in both gave `/v1/v1/...` and 404 in 23 scenarios).
+- Copy each input contract under its own file name and check the copy is the one you meant: two inputs with the same name (an OpenAPI and an AsyncAPI file) overwrote each other.
+- Pin every test library to a working range with an upper bound on the major version (`kafka-python>=2.2.3,<3`); an unpinned library broke 13 scenarios on its next release.
+- Use `127.0.0.1`, not `localhost`, for clients that do not fall back from IPv6 to IPv4 (the Kafka client).
+- A step that breaks the environment (drop a database, stop a store, stop a container) restores it with roles that really have the rights, checks it is back, and registers the restore as a cleanup. Remember a container's name while it runs: a stopped container publishes no port.
+- Where several instances share a store and run the same jobs, look for their output (log lines, records) in every instance.
+- UI: reach a page the way a person would (list, then detail) before testing Back; observe browser dialogs with a call that waits (a reload), not with one that returns before the dialog arrives.
+- Load scripts fetch a fresh token when they refresh; a cached one can outlive its lifetime during the run.
+
 ### Regression scenarios
 
 Every bug found once is a test from then on, because the code is generated again each run and an old bug can come back (the accessibility fault of Off-boarding run 4 came back in run 5).
