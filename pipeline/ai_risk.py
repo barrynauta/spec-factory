@@ -14,6 +14,8 @@ life cycle: set by the people who own governance, not per component):
     rationale: why these two values
     confirmed_by: name of the person who checked it (required for high-risk and data level 3)
     account: corporate            # CNECT condition 3; 'personal' fails, empty is a warning
+    account_exception:            # only with account personal: accepted_by, date, scope (until optional);
+                                  # the run then passes with a warning that names the exception
 
 Every component inherits it. A component may only make it stricter (build.yaml ai_risk with a higher
 data_level or a stricter tier, for example a run fed with Jira content), never looser; a looser value
@@ -128,8 +130,17 @@ def check(prof, policy=None, env=os.environ):
     if not who and not errors:
         warnings.append("confirmed_by is empty: nobody has checked the classification yet")
     acct = str(ai.get("account") or "").strip().lower()
+    exc = ai.get("account_exception") or {}
     if acct == "personal":
-        errors.append("account personal: CNECT condition 3 asks for corporate accounts")
+        # A personal account passes only with a recorded exception: who accepted it, when, and for what
+        # (for example research only, nothing goes to production, until a corporate environment exists).
+        missing = [k for k in ("accepted_by", "date", "scope") if not str(exc.get(k) or "").strip()]
+        if missing:
+            errors.append("account personal: CNECT condition 3 asks for corporate accounts; "
+                          f"an account_exception needs {', '.join(missing)}")
+        else:
+            warnings.append(f"account personal under exception: accepted by {exc['accepted_by']} on {exc['date']}, "
+                            f"scope: {exc['scope']}" + (f", until: {exc['until']}" if exc.get("until") else ""))
     elif not acct:
         warnings.append("account not declared (CNECT condition 3: corporate accounts, not personal ones)")
 
@@ -166,7 +177,7 @@ def check(prof, policy=None, env=os.environ):
         errors.append(f"agents.allowed_tools has {', '.join(bad_tools)}, not allowed at data level {level}")
     summary = {"ai_act_tier": tier, "data_level": level, "data_level_name": lv.get("name", "?"),
                "providers": {p: (provs.get(p) or {}).get("class", "?") for p in used},
-               "models": [k for ks in used.values() for k in ks], "confirmed_by": who, "account": acct,
+               "models": [k for ks in used.values() for k in ks], "confirmed_by": who, "account": acct, "account_exception": exc or None,
                "rationale": str(ai.get("rationale") or "").strip(), "status": pol.get("status", NOTE)}
     return not errors, errors, warnings, summary
 
