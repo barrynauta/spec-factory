@@ -416,6 +416,13 @@ class Run:
             raise RuntimeError(f"verify.py failed ({r.returncode})\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}")
         if r.returncode == 3:
             print("  ACCEPTANCE BLOCKED by regressions: " + r.stderr.strip().splitlines()[-1])
+        # Exit 5 of check_coverage.py: own line coverage below build.yaml quality.line_coverage_min (off-boarding
+        # run 6: 306 of 306 scenarios with 33.6 % against 80 %). Same rule: go on, not accepted.
+        c = self.sh([sys.executable, PIPE / "check_coverage.py", self.comp_name, str(self.dir)], check=False)
+        if c.returncode not in (0, 5):
+            raise RuntimeError(f"check_coverage.py failed ({c.returncode})\n{c.stdout[-2000:]}\n{c.stderr[-2000:]}")
+        if c.returncode == 5:
+            print("  ACCEPTANCE BLOCKED by own test coverage: " + c.stdout.strip().splitlines()[-1])
 
     def s_design(self):
         text, rec = self.agent("design", "design_70c", self.fill(brief("70-verify.md", "## 70c: brief")), [self.dir / "build"])
