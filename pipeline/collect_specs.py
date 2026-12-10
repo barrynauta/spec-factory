@@ -3,11 +3,14 @@
 
 Reads <component>/sources.yaml and writes a new, dated input set: the OpenAPI files and
 business processes from the project's GitLab (project.yaml gitlab_url) at the pinned commits,
-and the stories from Jira
-(through collect_stories.py, with the local model). Also writes SOURCES.json: the full
-commit ids, the story keys and a sha256 per file, so the set can be checked later.
+and the stories (through collect_stories.py): their text from the published Simpl-Open
+requirements (code.europa.eu, simpl-open/foundations/requirements, public since Dec 2026),
+or from Jira with the local model when the manifest says stories.source: jira. Also writes
+SOURCES.json: the full commit ids, the story keys and a sha256 per file, so the set can be
+checked later.
 
-GitLab is read without a token (public projects only). Jira needs JIRA_PAT.
+GitLab is read without a token (public projects only). Jira (JIRA_PAT) is needed only for a
+story query (stories.jql) or for stories.source: jira; a manifest with stories.keys needs none.
 
 Usage:
   collect_specs.py <component>                    # new set in <component>/specs-YYYYMMDD/
@@ -174,8 +177,9 @@ def main():
         p.write_bytes(data)
 
     if keys:
-        subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "collect_stories.py"), "--out", str(out / "stories"), *keys],
-                       check=True)
+        jira = (manifest.get("stories") or {}).get("source") == "jira"
+        subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "collect_stories.py"), "--out", str(out / "stories"),
+                        *([] if jira else ["--from-requirements"]), *keys], check=True)
 
     record = {
         "component": a.component,
