@@ -34,12 +34,13 @@ For each scenario, against the decisions it is tagged with (and the criteria and
 5. **Fragile:** depends on timing within the stated precision, on the order of other scenarios, on data another scenario creates, on an empty store, or on the local machine.
 6. **Traceability:** a criterion, decision or rule tag that does not match what the scenario checks; a missing tag.
 7. **Gaps:** a decision, criterion or quality target that should have a scenario and has none, where `COVERAGE.md` gives no good reason.
+8. **Regressions:** every REG id of `{RUN}/tests/input/regressions/REGRESSIONS.md` has a scenario tagged `@regression` and its `@REG-nnn`, and the scenario still checks what the register says. A missing or weakened regression is a blocker.
 
 Severity: **blocker** (a build that follows the decisions fails the scenario, or a build that breaks a decision passes it; an over-assertion that a correct build can fail is a blocker), **major** (likely to give a wrong result on some builds, or misses a point a decision fixes), **minor** (tags, wording, clarity, small gaps).
 
 ### Output
 
-Do not write any file. Return markdown, starting with `# Suite review`:
+Do not write any file. Your **final answer** is the review: the orchestrator keeps only that message, not earlier messages and not the reports of any sub-agents you use (Onboarding run 5 lost 47 findings that way). If you split the work, merge every finding into the final answer. Return markdown, starting with `# Suite review`:
 
 1. **In short:** scenarios reviewed, findings per severity and per kind.
 2. **Findings:** a table: id (`SR-01`, `SR-02`, ...), severity, kind, scenario (feature file and line, scenario name), decision or criterion, what is wrong, what the scenario should check instead.

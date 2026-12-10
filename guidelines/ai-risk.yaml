@@ -1,0 +1,77 @@
+# AI risk classification used by the gate (pipeline/ai_risk.py, step 30b) and by run.py.
+#
+# PROVISIONAL, to confirm against the AI@EC risk-level guidance. The four data levels follow the
+# Commission's information markings as the AI@EC Platform LLM Service documentation uses them
+# (publicly available, Commission use, sensitive non-classified; EU classified above them, which no
+# AI service may process), read 30 Nov 2026, with the Commission's "AI Guide for staff on the use of
+# online available generative AI" (internal tools first, no non-public or personal data in external
+# tools) and CNECT's conditions to a contractor of 15 Apr 2026 (no non-public data, corporate
+# accounts, last human eye, acknowledgement line). The provider clearances are a proposal.
+#
+# Two classifications, declared per component (build.yaml ai_risk, or project.yaml ai_risk as default):
+#   ai_act_tier  the EU AI Act risk tier of the SYSTEM being built (Regulation (EU) 2024/1689)
+#   data_level   the sensitivity of what the run FEEDS to an AI tool (specs, decisions, code, test data)
+# A project can override this file with guidelines/ai-risk.yaml of its own (same keys, its own wins per key).
+
+status: provisional, to confirm against the AI@EC risk-level guidance
+
+ai_act_tiers:
+  prohibited:
+    meaning: Article 5 practices (for example social scoring, manipulative techniques, untargeted facial image scraping)
+    gate: refuse
+  high-risk:
+    meaning: Annex I products or Annex III uses (for example recruitment, access to essential public services, law enforcement, migration)
+    gate: needs confirmed_by (a named person who checked the classification); the run report flags it
+  limited:
+    meaning: transparency duties of Article 50 (for example a chatbot that talks to people, generated content shown as such)
+    gate: allowed
+  minimal:
+    meaning: everything else (most software components, including data space infrastructure that takes no decisions about people)
+    gate: allowed
+
+data_levels:
+  1:
+    name: Publicly available (PA)
+    examples: published specifications and code (for example under EUPL), published pages, open source
+    providers: [external-corporate, approved-corporate, ec-internal, local]
+  2:
+    name: Commission use (CU)
+    examples: Jira, Confluence, minutes, drafts before acceptance, non-public code
+    providers: [approved-corporate, ec-internal, local]
+    forbid_tools: [WebFetch, WebSearch]
+  3:
+    name: Sensitive non-classified (SNC)
+    examples: personal data, unfixed security findings, contract disputes, offers
+    providers: [ec-internal]
+    forbid_tools: [WebFetch, WebSearch]
+    needs_confirmed_by: true
+  4:
+    name: EU classified
+    examples: RESTREINT UE and higher
+    providers: []          # no AI service may process it: the gate refuses the run
+
+# Provider classes:
+#   external-corporate  a commercial provider outside the Commission, used with a corporate (not personal) account
+#   approved-corporate  a corporate service cleared for Commission use, hosted in the EU
+#   ec-internal         Commission internal services (AI@EC Platform LLM Service)
+#   local               a model running on the user's own managed machine; nothing leaves it
+# max_level: the highest data level the provider is cleared for (AI@EC documentation for the
+# Commission models: GPT@EC up to CU, the Mistral models also SNC; deck slide 12).
+providers:
+  anthropic-api:      {class: external-corporate, max_level: 1, note: Anthropic API, the Claude Code default}
+  aws-bedrock-eu:     {class: approved-corporate, max_level: 2, note: only when cleared for CU, framework contract, EU region (provisional)}
+  google-vertex-eu:   {class: approved-corporate, max_level: 2, note: only when cleared for CU, framework contract, EU region (provisional)}
+  gpt-at-ec:          {class: ec-internal, max_level: 2, note: GPT@EC on the AI@EC Platform, cleared for PA and CU}
+  ai-at-ec-mistral:   {class: ec-internal, max_level: 3, note: Mistral models on the AI@EC Platform, cleared for PA, CU and SNC}
+  ollama-local:       {class: local, max_level: 2, note: a local model through Ollama on a managed machine}
+
+# Model names in agents.model and agents.models, first match wins. provider: run means the run's
+# provider (agents.provider, or what agents.command implies). A model that matches nothing fails the gate.
+models:
+  - {pattern: '^(|default|sonnet|opus|haiku|fable|claude-.*)$', provider: run}
+  - {pattern: '^(ollama/|ollama:).*', provider: ollama-local}
+  - {pattern: '^gpt-at-ec.*', provider: gpt-at-ec}
+  - {pattern: '^(mistral|devstral|codestral|magistral).*', provider: ai-at-ec-mistral}
+
+# CNECT condition 7: the acknowledgement every deliverable made with AI carries.
+acknowledgement: "© European Union {year}. Some content was created using {tools}."

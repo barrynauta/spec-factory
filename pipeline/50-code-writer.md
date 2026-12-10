@@ -22,6 +22,8 @@ You are the **code writer** of a spec-driven software factory. Build one compone
 - `input/rules.json`: the rules for building (engine and project): architecture (MACH, microservices), API (Belgif and the project's API rules), security (OWASP), coding and operations. Follow them; where you cannot, say so in `DEVIATIONS.md`.
 - `input/build.yaml`: the fixed stack, ports, identity provider and finish line.
 - `input/cdm/`, when present: the conceptual data model of the component (and of components it relies on), as the specs' sources name it. Trace your logical data model to it and use its class names where the glossary does not decide otherwise.
+- `input/regressions/REGRESSIONS.md`, when present: the bugs earlier builds had, with what the right behaviour is. Avoid each one; the suite checks every one of them again.
+- `input/technology-stack.yaml`, when present: the libraries, versions and repository layout every build of the project uses (part of the specifications, outer layer). Build on exactly this: the parent, the framework, the Simpl libraries, the required starters and the frontend packages at the versions given, and nothing it lists under `not_used`. Do not write by hand what a listed library does (no own router, HTTP client, OAuth client or logging format). Create the repository layout it requires per repository (backend and frontend each). A different library or version is allowed only when a decision in `input/decisions/` names it; `DEVIATIONS.md` alone is not enough. Step 70 checks the build against this file mechanically (`check_stack.py`).
 - `input/reuse-catalogue.yaml`, when present: what the project already offers per capability (products, shared services, libraries). Reuse it before you build anything it covers (`REUSE-05`).
 
 ### What to deliver, in `work/`
@@ -29,6 +31,11 @@ You are the **code writer** of a spec-driven software factory. Build one compone
 - The component in the stack of the build profile, started with one command (`docker compose up -d --build --wait` unless the profile says otherwise), no manual steps, health checks so the command returns when the system is usable.
 - Base images in every Dockerfile and compose file pinned by digest (`image:tag@sha256:...`), and library versions pinned in the build file (OWT-A03, OWT-A08). Choose current, slim base images; an old base image is the main source of image findings.
 - Your own tests: unit tests for the domain logic, validation, state machine and the order of checks; integration tests with the store and identity provider mocked or in containers. No Gherkin. Test coverage measured (for Java: JaCoCo), and the report kept.
+  Every layer gets tests, not only the domain: services, store access, scheduled jobs and configuration too (integration tests with the real store in a container, for Java Testcontainers). Off-boarding run 6 tested the domain (83 %) and left service, store, jobs and config at 0 %, 33.6 % overall against 80 %. Write the tests with the code, layer by layer, not at the end: a target missed "out of time and budget" blocks acceptance (step 70 checks `quality.line_coverage_min`).
+- Scheduled jobs that work through a backlog (recovery, retries, outboxes) give every item its turn in each round: an item that keeps failing must never hold back the ones behind it. Page through the whole backlog or order by last try, and test it with more failing items than one page. (Off-boarding run 6, REG-005: recovery read only the 20 oldest open attempts, and 20 that could not be closed stopped all recovery.)
+- A lock that keeps a scheduled job to one instance (ShedLock and the like) ends after a time no longer than the recovery time the decisions ask for, never after minutes: an instance that is killed, or a round that cannot unlock while the store is down, otherwise stops the job everywhere until the lock runs out. (Off-boarding run 7: a 10-minute lock stopped recovery and the outbox relay; Q107 asks 120 s.)
+- Every way the store can fail maps to the store's answer (503), including the errors the framework raises around a transaction (Spring's TransactionException is not a DataAccessException). Test it by stopping the store in the middle of an operation, not only before it. (Off-boarding REG-006: 500 in runs 3, 4 and 7.)
+- Register metrics at 0 when the service starts, for every label the specs name; a counter that appears only after its first event looks missing on an instance that has not had one yet.
 - `docs/`: README (what, how to run), architecture overview, API notes.
 - `TRACEABILITY.md`: every in-scope story, acceptance criterion (by id) and decision mapped to the code and your own tests; anything not implemented marked with the reason.
 - `REUSE.md` (`REUSE-07`): one row per capability the component needs (security, persistence, formats, validation, messaging, UI framework, ...): what you reused (framework, product, protocol, pattern, with version) or why you built it yourself. Then the named patterns you used (`REUSE-06`) and where. Reuse first: never implement security functions, standard format parsers or infrastructure yourself (`REUSE-01` to `REUSE-03`).
@@ -46,7 +53,7 @@ You are the **code writer** of a spec-driven software factory. Build one compone
 
 1. The start command succeeds from a clean state.
 2. A smoke script (`smoke.sh`, curl) runs the main flow of the decisions end to end, plus no token gives 401 and a user without the role gets 403.
-3. The own tests are green, and they meet the coverage and quality targets the `Q` decisions set (line coverage, mutation score, static analysis). Where a target is not met, say by how much in `QUALITY.md` and `DEVIATIONS.md`; do not stop at a lower figure without saying so.
+3. The own tests are green, and they meet the coverage and quality targets the `Q` decisions set (line coverage, mutation score, static analysis). A missed coverage target is not a deviation to list: it is unfinished work, and step 70 does not accept the run. Other targets that cannot be met: say by how much in `QUALITY.md` and `DEVIATIONS.md`.
 4. When the scope has a UI: the UI is built and started by `stack.sh up` like the backend. Plan your budget for it: build the backend and its tests first, then the UI, before polishing either. A UI left unbuilt costs every UI scenario. Its own end-to-end checks cover the error paths the criteria name (each problem type, a dependency down, a time limit), not only the main flow.
 5. A dependency and image scan, with the scanner the build profile names (default: Trivy, `trivy fs --severity HIGH,CRITICAL` on `work/` and `trivy image --severity HIGH,CRITICAL` on every image you build or run). Fix what has a fixed version (upgrade the library or the base image), then scan again. Every HIGH or CRITICAL finding left is listed with its reason in `SECURITY-SCAN.md`. If no scanner is installed, say so there and in the final report; do not install one system-wide.
 6. The API holds up against odd input: in step 70 it is fuzzed against the OpenAPI (thousands of generated requests). No request may give a 5xx, every response must match the contract or a decided change of it, and an undeclared method gets 405. Test your own validation and error handling with that in mind.
@@ -55,6 +62,30 @@ You are the **code writer** of a spec-driven software factory. Build one compone
 ### Final report (under 400 words)
 
 What was built, the finish line results, coverage of the own tests, the scan counts before and after fixes and the findings left open, new spec gaps beyond the decisions, deviations, anything not implemented, and the number of fix iterations. Be factual; if something failed, say so.
+
+Writing: plain English, short sentences, no em-dashes or en-dashes, in all text you produce.
+
+---
+
+## 55: fix round
+
+Runs once after the API and UI suites (step `fix`, 10 Dec 2026), when scenarios failed. The code writer of step 50 is resumed in its own session. It gets a bug list as a tester would file it, never the feature files. The orchestrator appends the list under the brief, keeps the answer in `build/feedback/FIX-ROUND.md`, then restarts the stack and runs the API and UI suites again.
+
+---
+
+The black-box suite has run against your build. Below this brief is the list of scenarios that failed: the scenario name, its tags (the criteria, decisions and regression ids it checks), the step that failed and the error. You still do not see the suite, and you must not look for it.
+
+For each failed scenario:
+
+1. Read the criteria and decisions named in its tags in your inputs (`{RUN}/build/input/`), and the regression register for a `REG-nnn` tag. Most failures of earlier runs were answers the build could have read there: a criterion's exact message text, the published OpenAPI, a decision.
+2. If the build does not do what the inputs say, fix the build. Fix the cause, not the symptom: one fix may clear several scenarios.
+3. A `REG-nnn` tag is a bug that was found before and came back. Always fix it.
+4. If you are convinced the scenario expects more than, or something other than, the inputs say, do not bend the build to it. Say so, with the criterion or decision that supports you.
+5. Never weaken validation, error handling, security or the API contract to make a scenario pass.
+
+After the fixes: build, run your own tests (they must still pass, and the coverage target still holds), rebuild the images and leave the full stack running with `stack.sh up`. The suites run again after you.
+
+Answer as text, no file: one line per failed scenario, `fixed: <what changed>`, `not a build bug: <why, with the input that says so>` or `not fixed: <why>`. Then the build result and your own test and coverage results.
 
 Writing: plain English, short sentences, no em-dashes or en-dashes, in all text you produce.
 

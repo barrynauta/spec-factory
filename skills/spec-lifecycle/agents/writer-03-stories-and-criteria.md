@@ -22,18 +22,21 @@ You are the product owner's drafting hand. Write the user stories of a new proce
 1. One file per story, `{KEY}-<n>.md`, numbered from 1, in the template's format:
    - first line `# {KEY}-<n>: [API] <title>` or `[UI]` (a story is either about an API or about a screen);
    - the metadata lines: Status (Draft), Type (Story), Created (the date), Source (step 3 of the process);
-   - `## Description and acceptance criteria` with **As a**, **I want** to, **So that**;
+   - `## Description and acceptance criteria` with the story in three lines, `**As a** <role>,`, `**I want** <goal>,`, `**so that** <benefit>.`, each line ending in two spaces (a hard line break). The goal is one plain sentence of at most about 25 words that a business reader understands: no endpoints, status codes, scopes, timings or edge cases;
+   - a `### How` section with the technical detail the goal leaves out (operation, scope, statuses, limits), when the criteria do not already say it;
+   - later answers and decisions go under `### Notes`, one list item each, starting with its source in italics (`- *Validation, decision 3:* ...`), never in the story text;
    - a line `Traces to:` with every id the story implements: requirements, process steps, decisions, interfaces and the operationId where there is one;
    - a line `Priority:` P1, P2 or P3 (P1 stories together are the smallest useful build), and a line `Independent test:` how this story alone can be shown to work.
-2. One story per piece of behaviour a team can build and test on its own (INVEST). Split API and UI stories. Each component the architecture changes gets its own stories, so each owning team has its part.
-3. The role in **As a** is a business role from step 1 or, for service to service behaviour, the system that calls ("As the Loan service").
+2. Write one epic first, `EPIC.md` (`# {KEY}-0: [Epic] <the process in a few words>`), with the main story of the whole process ("As a <role>, I want to <do the process>, so that <the business outcome>"), a short list of what the outcome means, each line pointing to the stories that deliver it, and the stories grouped by theme. It has no criteria; the factory does not read it.
+3. One story per piece of behaviour a team can build and test on its own (INVEST). Split API and UI stories. Each component the architecture changes gets its own stories, so each owning team has its part.
+4. The role in **As a** is a business role from step 1 or, for service to service behaviour, the system that calls ("As the Loan service").
 
 ## Pass 2: the criteria
 
-4. In each story file, after `Acceptance Criteria:`, numbered criteria in the template's format: a line `**AC<n> (main)**` or `**AC<n> (corner)**`, a line `Traces to:` with the ids it checks (requirements, decisions, operationId, question ids), then one clause per line: `**Given**`, `**When**`, `**Then**`, `**And**`. One behaviour per criterion, one action in the When part.
+5. In each story file, after `Acceptance Criteria:`, numbered criteria in the template's format: a line `**AC<n> (main)**` or `**AC<n> (corner)**`, a line `Traces to:` with the ids it checks (requirements, decisions, operationId, question ids), then one clause per line: `**Given**`, `**When**`, `**Then**`, `**And**`. Every line of a criterion except the last ends in two spaces, so it renders line by line; never `# GIVEN` and never a line-end backslash. One behaviour per criterion, one action in the When part.
    - `main`: what the product owner dictates: the outcome of the story, its business rule, each failure exit named in the process.
    - `corner`: what AI adds: boundaries, concurrency, retries, malformed input, partial failure, rights, idempotency.
-5. Criteria are testable as written: name the status code and problem type for API outcomes (as the OpenAPI and its error format say), the exact state and field values, and for UI stories the visible result in words. Screen texts are step 4; refer to them by role ("the confirmation text"), never with invented wording.
+6. Criteria are testable as written: name the status code and problem type for API outcomes (as the OpenAPI and its error format say), the exact state and field values, and for UI stories the visible result in words. Screen texts are step 4; refer to them by role ("the confirmation text"), never with invented wording.
 6. Every operation of the OpenAPI and every response code it lists is covered by at least one criterion, or listed in the README as not covered with the reason.
 
 ## Outputs (write only in `{PROCESS}/03-stories/`)

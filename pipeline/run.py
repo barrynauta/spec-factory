@@ -5,6 +5,9 @@
   ./factory run <component> <run> --from fuzz     resume from a step (earlier steps must be done)
   ./factory run <component> <run> --only scans    one step (or a comma-separated list)
   ./factory run <component> <run> --dry-run       print the plan and the commands, change nothing
+  ./factory run <component> <run> --agents F.yaml  lay an agents section over build.yaml for this run
+                                                  (a local model: provider ollama-local, model ollama/<name>,
+                                                  env ANTHROPIC_BASE_URL=http://localhost:11434)
 
 Steps (agents run headless through the Claude Code CLI, `claude -p`):
 
@@ -15,6 +18,10 @@ Steps (agents run headless through the Claude Code CLI, `claude -p`):
   stack        build/work/stack.sh up (the build's own start command, idempotent)
   suite        tests/work/run.sh api
   ui           agent 60 (UI test writer), then tests/work/run.sh ui
+  fix          one fix round when scenarios failed: agent 50 (the code writer, resumed) gets the failed
+               scenarios as a bug list (name, tags, failed step, error; never the feature files), fixes the
+               build or says why not, then stack.sh up and the API and UI suites again. The first results
+               stay in tests/work/reports/before-fix/. Off with build.yaml tests.fix_round: false
   store_down   build/work/stack.sh store-down-up, tests/work/run.sh store-down, stack.sh store-down-down
   scans        Trivy on the build folder and on every image that stack.sh images lists
   fuzz         fuzz_api.py (Schemathesis against the OpenAPI, fuzz section of build.yaml)
@@ -24,6 +31,10 @@ Steps (agents run headless through the Claude Code CLI, `claude -p`):
   report       agent 70b (final report), saved as report/REPORT.md
   export       copy the run into <component>/runs/<run>: no .env, keys, virtualenvs, node_modules or
                build output; home paths replaced by ~; stops if a secret scanner (gitleaks) finds anything
+
+AI risk: before any step, also with --from or --only, the run checks the governance ai_risk declaration
+(pipeline/ai_risk.py, guidelines/ai-risk.yaml, provisional) and stops when it does not pass; RUN.json
+keeps the classification, and the report step adds an 'AI use' section with the acknowledgement line.
 
 State: RUN.json gets a "steps" entry per step (status, start, end, seconds) and, for agents, the model,
 cost in USD, turns and session id. Agent transcripts' final answers are kept in <run>/logs/.
@@ -39,6 +50,8 @@ per key, and its models per step):
     allowed_tools: [Bash, Read, Edit, Write, Glob, Grep]
     max_budget_usd: 0                 # per agent call; 0 = no limit
     deny_paths: []                    # extra paths no agent may read, for example upstream source code
+    mcp_servers: {}                   # MCP servers an agent may use (an mcpServers map); default none: the
+                                      # user's own servers and connectors are never loaded (--strict-mcp-config)
 
 Isolation: each agent gets deny rules for the other workspace, the other runs, the project folder and
 the deny_paths. The rules cover the file tools; a shell command could still read a denied path, so the
@@ -46,6 +59,7 @@ briefs' isolation rules stay the main line, and the deny rules are a second one.
 """
 import argparse
 import datetime
+import fcntl
 import hashlib
 import json
 import os
@@ -60,10 +74,15 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from project import CFG, ENGINE, ROOT, component_dir  # noqa: E402
+import ai_risk  # noqa: E402
 
 PIPE = ENGINE / "pipeline"
-STEPS = ["prepare", "write", "review", "stack", "suite", "ui", "store_down", "scans", "fuzz", "load",
+STEPS = ["prepare", "write", "review", "stack", "suite", "ui", "fix", "rerun", "store_down", "scans", "fuzz", "load",
          "verify", "design", "report", "export"]
+REVIEW_AGAIN = ("Your last answer did not contain the review itself. The orchestrator keeps only your final "
+                "answer; earlier messages and sub-agent reports are lost. Return the complete review now, as the brief "
+                "asks: starting with '# Suite review', the findings table with every SR-nn row, the questions, then "
+                "'=== SUMMARY ===' and the summary. Do not write any file.")
 HEADLESS = ("You run headless as one step of an automated pipeline. Nobody can answer questions: decide, "
             "note your assumptions where the brief asks for them, and finish the task. ")
 
@@ -81,9 +100,16 @@ def brief(md_file, heading):
 
 
 class Run:
-    def __init__(self, comp_name, run_name, dry):
+    def __init__(self, comp_name, run_name, dry, agents_file=None):
         self.comp_name, self.comp, self.dry = comp_name, component_dir(comp_name), dry
         self.prof = yaml.safe_load((self.comp / "build.yaml").read_text(encoding="utf-8"))
+        if agents_file:
+            # --agents FILE: an agents section laid over the component's, for one run (a local model, say),
+            # without changing build.yaml. The AI risk check sees the result.
+            ov = yaml.safe_load(Path(agents_file).expanduser().read_text(encoding="utf-8")) or {}
+            ov = ov.get("agents", ov)
+            ca = self.prof.get("agents") or {}
+            self.prof["agents"] = {**ca, **ov, "models": {**(ca.get("models") or {}), **(ov.get("models") or {})}}
         runs_root = Path(CFG.get("runs", "~/src/spec-factory-runs")).expanduser()
         self.runs_root = runs_root
         self.dir = runs_root / f"{CFG.get('name', 'project').lower().replace(' ', '-')}-{comp_name}-{run_name}"
@@ -134,17 +160,26 @@ class Run:
     def agent(self, step, label, prompt, own, resume=None, model_key=None, project_ok=False):
         """One headless agent call. own: the folders it may use. Returns (text, record)."""
         model = (self.ag.get("models") or {}).get(model_key or label) or self.ag.get("model") or ""
+        # A local model is named ollama/<name> for the AI risk allow-list; the CLI gets <name>. agents.env
+        # points the CLI at the local server (ANTHROPIC_BASE_URL). The CLI's cost figure for a model it does
+        # not know is made up: a local run records 0 and sets no budget cap.
+        local = self.ag.get("provider") == "ollama-local"
+        cli_model = model.split("/", 1)[1] if model.startswith("ollama/") else model
+        env = {**os.environ, **{k: str(v) for k, v in (self.ag.get("env") or {}).items()}}
         # disableAllHooks: the user's own hooks (session logs, start-up context) must not run inside a factory agent.
         settings = {"disableAllHooks": True, "permissions": {"deny": self.deny_rules(own, project_ok)}}
         cmd = [self.ag.get("command", "claude"), "-p", HEADLESS + prompt, "--output-format", "json",
                "--permission-mode", self.ag.get("permission_mode", "acceptEdits"),
                "--allowedTools", *self.ag.get("allowed_tools", ["Bash", "Read", "Edit", "Write", "Glob", "Grep"]),
-               "--settings", json.dumps(settings)]
+               "--settings", json.dumps(settings),
+               # No MCP servers or claude.ai connectors of the user (mail, chat, notes, health): only the ones
+               # agents.mcp_servers names, by default none.
+               "--strict-mcp-config", "--mcp-config", json.dumps({"mcpServers": self.ag.get("mcp_servers") or {}})]
         for d in own:
             cmd += ["--add-dir", str(d)]
-        if model:
-            cmd += ["--model", model]
-        if self.ag.get("max_budget_usd"):
+        if cli_model:
+            cmd += ["--model", cli_model]
+        if self.ag.get("max_budget_usd") and not local:
             cmd += ["--max-budget-usd", str(self.ag["max_budget_usd"])]
         if resume:
             cmd += ["--resume", resume]
@@ -153,18 +188,23 @@ class Run:
             return "", {}
         self.logs.mkdir(parents=True, exist_ok=True)
         t0 = time.time()
-        r = subprocess.run(cmd, cwd=own[0], capture_output=True, text=True)
+        r = subprocess.run(cmd, cwd=own[0], env=env, capture_output=True, text=True)
         try:
             out = json.loads(r.stdout)
         except json.JSONDecodeError:
             raise RuntimeError(f"agent {label}: no JSON answer (exit {r.returncode})\n{r.stderr[-2000:]}")
         text = out.get("result", "")
         (self.logs / f"{label}.md").write_text(text, encoding="utf-8")
-        rec = {"model": model or "default", "cost_usd": out.get("total_cost_usd"), "turns": out.get("num_turns"),
+        rec = {"model": model or "default", "cost_usd": 0.0 if local else out.get("total_cost_usd"), "turns": out.get("num_turns"),
                "seconds": round(time.time() - t0), "session_id": out.get("session_id"), "is_error": out.get("is_error")}
         if out.get("is_error") or r.returncode != 0:
             raise RuntimeError(f"agent {label} ended with an error: {text[-1500:]}")
         return text, rec
+
+    @staticmethod
+    def has_review(text):
+        """A suite review answer: the title and either finding ids or an explicit 'no findings'."""
+        return "# Suite review" in text and (re.search(r"\bSR-\d+", text) or re.search(r"(?i)no findings", text))
 
     @staticmethod
     def before_summary(text, title):
@@ -180,7 +220,7 @@ class Run:
         self.sh([sys.executable, PIPE / "prepare_run.py", self.comp_name, self.name, "--runs", str(self.runs_root)])
 
     def s_write(self):
-        """Steps 40 and 50 in parallel."""
+        """Steps 40 and 50, in parallel unless agents.parallel is 1."""
         jobs = {"write_tests": (brief("40-test-writer.md", "## Brief for a fresh agent"), [self.dir / "tests"]),
                 "write_code": (brief("50-code-writer.md", "## Brief for a fresh agent"), [self.dir / "build"])}
         if self.dry:
@@ -196,17 +236,31 @@ class Run:
             if any((own[0] / "work").iterdir()):
                 jobs[k] = (b + "\nNote: `work/` already holds a partial result of an earlier attempt of this step that was "
                                "interrupted. Check what is there, keep what is sound, and finish the task.\n", own)
-        with cf.ThreadPoolExecutor(2) as ex:
-            fut = {k: ex.submit(self.agent, "write", k, self.fill(b), own) for k, (b, own) in jobs.items()}
-            for k, f in fut.items():
+        # agents.parallel: 1 runs the two writers one after the other. A local server with one slot would
+        # otherwise switch between two long conversations and lose its prompt cache on every turn.
+        with cf.ThreadPoolExecutor(int(self.ag.get("parallel", 2))) as ex:
+            fut = {ex.submit(self.agent, "write", k, self.fill(b), own): k for k, (b, own) in jobs.items()}
+            for f in cf.as_completed(fut):
                 _, rec = f.result()
-                self.mark("write", **{k: rec})
+                self.mark("write", **{fut[f]: rec})
 
     def s_review(self):
         rev_dir = self.dir / "tests/review"
         if not self.dry:
             rev_dir.mkdir(parents=True, exist_ok=True)
         text, rec = self.agent("review", "review_45a", self.fill(brief("45-suite-review.md", "## 45a: brief")), [self.dir / "tests"])
+        # Onboarding run 5 (10 Dec 2026): the reviewer split the work over sub-agents and answered with a closing
+        # note only ("the full review is in my previous message"); 47 findings, 4 blockers, reached nobody.
+        # The orchestrator keeps only the final answer, so ask once more in the same session, then stop.
+        if not self.dry and not self.has_review(text):
+            print("  the review answer holds no findings table: asking the reviewer for the full review", flush=True)
+            text, rec2 = self.agent("review", "review_45a_again", REVIEW_AGAIN, [self.dir / "tests"],
+                                    resume=rec.get("session_id"), model_key="review_45a")
+            rec = {**rec2, "cost_usd": (rec.get("cost_usd") or 0) + (rec2.get("cost_usd") or 0), "asked_twice": True}
+            if not self.has_review(text):
+                self.mark("review", review_45a=rec)
+                raise RuntimeError("agent review_45a returned no review twice (no '# Suite review' with SR-nn rows "
+                                   "or 'no findings'); see logs/review_45a_again.md. Resume with --from review")
         if not self.dry:
             (rev_dir / "SUITE-REVIEW.md").write_text(self.before_summary(text, "# Suite review"), encoding="utf-8")
             self.mark("review", review_45a=rec)
@@ -270,6 +324,100 @@ class Run:
         self.check_api_ran()
         self.suite("ui")
 
+    def failed_scenarios(self):
+        """The failed API and UI scenarios of the last suite runs, as a bug list for the code writer."""
+        rows = []
+        for mode in ("api", "ui"):
+            rep = self.dir / f"tests/work/reports/{mode}.json"
+            if not rep.exists():
+                continue
+            for feature in json.loads(rep.read_text() or "[]"):
+                for el in feature.get("elements", []):
+                    if el.get("type") == "background" or el.get("status") not in ("failed", "error"):
+                        continue
+                    tags = [t if isinstance(t, str) else t.get("name", "") for t in el.get("tags", [])]
+                    step, err = "", ""
+                    for st in el.get("steps", []):
+                        res = st.get("result") or {}
+                        if res.get("status") in ("failed", "error", "undefined"):
+                            m = res.get("error_message", "")
+                            err = "\n".join(m) if isinstance(m, list) else str(m)
+                            step = f"{st.get('keyword', '').strip()} {st.get('name', '')}"
+                            break
+                    err = re.sub(r"\s+", " ", err).strip()[:700]
+                    rows.append(f"- [{mode}] {el.get('name', '')}\n  tags: {' '.join('@' + t.lstrip('@') for t in tags)}\n"
+                                f"  failed step: {step}\n  error: {err}")
+        return rows
+
+    def s_fix(self):
+        """One fix round (10 Dec 2026). Onboarding run 5 ended with 18 build bugs, most of them answers the build
+        could have read in its own inputs, and no step gave them back to the code writer. The code writer is
+        resumed with a bug list as a tester would file it: scenario name, tags, the failed step and the error.
+        It never gets the feature files. Then the suites run again; verify.py judges the second results."""
+        if (self.prof.get("tests") or {}).get("fix_round") is False:
+            print("  build.yaml tests.fix_round: false: skipped")
+            return
+        rows = [] if self.dry else self.failed_scenarios()
+        if not self.dry and not rows:
+            print("  no scenario failed: no fix round")
+            return
+        rep = self.dir / "tests/work/reports"
+        if not self.dry:
+            keep = rep / "before-fix"
+            if keep.exists():
+                shutil.rmtree(keep)
+            keep.mkdir(parents=True)
+            for f in rep.glob("*.json"):
+                shutil.copy(f, keep / f.name)
+            print(f"  {len(rows)} failed scenarios go to the code writer", flush=True)
+        bugs = "\n".join(rows)
+        prompt = self.fill(brief("50-code-writer.md", "## 55: fix round")) + "\n## Failed scenarios\n\n" + bugs + "\n"
+        session = ((self.state().get("steps") or {}).get("write", {}).get("write_code") or {}).get("session_id")
+        ans, rec = self.agent("fix", "fix_55", prompt, [self.dir / "build"], resume=session, model_key="write_code")
+        if not self.dry:
+            fb = self.dir / "build/feedback"
+            fb.mkdir(parents=True, exist_ok=True)
+            (fb / "FIX-ROUND.md").write_text("# Fix round (step 55)\n\n## Failed scenarios given to the code writer\n\n"
+                                             + bugs + "\n\n## Answer of the code writer\n\n" + ans.strip() + "\n",
+                                             encoding="utf-8")
+            self.mark("fix", fix_55=rec, failed_before=len(rows))
+        self.s_stack()
+        self.suite("api")
+        self.check_api_ran()
+        self.suite("ui")
+
+    def s_rerun(self):
+        """Run the API and UI suites a second time on the same build (9 Dec 2026). The second results go to
+        reports/rerun/; the first stay where they are. verify.py counts a scenario whose result changed as
+        unstable and failed. Off with build.yaml tests.rerun: false."""
+        if (self.prof.get("tests") or {}).get("rerun") is False or self.dry:
+            return
+        rep = self.dir / "tests/work/reports"
+        first = {p.name: p.read_bytes() for p in rep.glob("*.json")}
+        keep = self.dir / "tests/work/reports-first-dirs"     # screenshots and axe results of the first run
+        if keep.exists():
+            shutil.rmtree(keep)
+        for d in [p for p in rep.iterdir() if p.is_dir() and p.name != "rerun"]:
+            shutil.copytree(d, keep / d.name)
+        out = rep / "rerun"
+        if out.exists():
+            shutil.rmtree(out)
+        out.mkdir(parents=True)
+        try:
+            for mode in ("api", "ui"):
+                self.suite(mode)
+                src = rep / f"{mode}.json"
+                if src.exists() and (mode + ".json") in first:
+                    shutil.copy(src, out / src.name)
+        finally:
+            for name, data in first.items():
+                (rep / name).write_bytes(data)
+            if keep.exists():
+                for d in keep.iterdir():
+                    shutil.rmtree(rep / d.name, ignore_errors=True)
+                    shutil.move(str(d), rep / d.name)
+                shutil.rmtree(keep)
+
     def s_store_down(self):
         w = self.dir / "build/work"
         self.sh(["bash", "stack.sh", "store-down-up"], cwd=w, timeout=600)
@@ -288,9 +436,17 @@ class Run:
             return
         if not self.dry:
             rep.mkdir(exist_ok=True)
-        self.sh([trivy, "fs", "--quiet", "--scanners", "vuln", "--severity", "HIGH,CRITICAL", "--format", "json",
-                 "-o", rep / "trivy-deps.json", self.dir / "build/work"])
-        imgs = self.sh(["bash", "stack.sh", "images"], cwd=self.dir / "build/work").stdout.split()
+        # --offline-scan: no lookups on the public Maven site. Without it Trivy fetched missing pom files there and
+        # got blocked for 30 minutes (429, off-boarding run 6, 9 Dec 2026). The image scan below still reads the jars.
+        self.sh([trivy, "fs", "--quiet", "--offline-scan", "--scanners", "vuln", "--severity", "HIGH,CRITICAL",
+                 "--format", "json", "-o", rep / "trivy-deps.json", self.dir / "build/work"])
+        # stack.sh images is written for people ("name:tag  digest", "(local build)", a heading): keep only the
+        # words that are image references (Onboarding run 4 passed "(local" to Trivy and stopped, 9 Dec 2026).
+        words = self.sh(["bash", "stack.sh", "images"], cwd=self.dir / "build/work").stdout.split()
+        imgs = []
+        for w in words:
+            if re.fullmatch(r"[a-z0-9][\w.\-/:@]*", w) and (":" in w or "/" in w) and w not in imgs:
+                imgs.append(w)
         # Also every image the stack actually runs: a stack.sh that is not updated after a later pass (the UI in
         # Off-boarding run 1) must not keep an image out of the independent scan.
         proj = self.prof.get("compose_project")
@@ -334,7 +490,26 @@ class Run:
         shutil.copy(src, self.dir / "report/load.json")
 
     def s_verify(self):
-        self.sh([sys.executable, PIPE / "verify.py", self.comp_name, str(self.dir)])
+        # Exit 3: a bug came back or a regression has no scenario. The run goes on, so 70c and 70b still write
+        # the design review and the report, but it is not accepted (verification.md says why).
+        # Exit 4 of check_stack.py: the build does not follow the project's technology stack. Same rule: go on, not accepted.
+        s = self.sh([sys.executable, PIPE / "check_stack.py", self.comp_name, str(self.dir)], check=False)
+        if s.returncode not in (0, 4):
+            raise RuntimeError(f"check_stack.py failed ({s.returncode})\n{s.stdout[-2000:]}\n{s.stderr[-2000:]}")
+        if s.returncode == 4:
+            print("  ACCEPTANCE BLOCKED by the technology stack: " + s.stdout.strip().splitlines()[-1])
+        r = self.sh([sys.executable, PIPE / "verify.py", self.comp_name, str(self.dir)], check=False)
+        if r.returncode not in (0, 3):
+            raise RuntimeError(f"verify.py failed ({r.returncode})\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}")
+        if r.returncode == 3:
+            print("  ACCEPTANCE BLOCKED by regressions: " + r.stderr.strip().splitlines()[-1])
+        # Exit 5 of check_coverage.py: own line coverage below build.yaml quality.line_coverage_min (off-boarding
+        # run 6: 306 of 306 scenarios with 33.6 % against 80 %). Same rule: go on, not accepted.
+        c = self.sh([sys.executable, PIPE / "check_coverage.py", self.comp_name, str(self.dir)], check=False)
+        if c.returncode not in (0, 5):
+            raise RuntimeError(f"check_coverage.py failed ({c.returncode})\n{c.stdout[-2000:]}\n{c.stderr[-2000:]}")
+        if c.returncode == 5:
+            print("  ACCEPTANCE BLOCKED by own test coverage: " + c.stdout.strip().splitlines()[-1])
 
     def s_design(self):
         text, rec = self.agent("design", "design_70c", self.fill(brief("70-verify.md", "## 70c: brief")), [self.dir / "build"])
@@ -342,14 +517,45 @@ class Run:
             (self.dir / "report/design-review.md").write_text(self.before_summary(text, "# Design review"), encoding="utf-8")
             self.mark("design", design_70c=rec)
 
+    @staticmethod
+    def looks_like_report(text, min_sections=5, min_chars=3000):
+        """True when an agent answer holds a document: a title line, several sections and some length.
+        Off-boarding run 4: 70b answered a note about its report instead of the report, and the note was saved."""
+        return bool(re.search(r"^# ", text, re.M)) and len(re.findall(r"^## ", text, re.M)) >= min_sections and len(text) >= min_chars
+
     def s_report(self):
         own = [self.dir / "report", self.dir / "tests", self.dir / "build"]
         # 70b may read the project folder: it compares with earlier runs kept there.
         text, rec = self.agent("report", "report_70b", self.fill(brief("70-verify.md", "## 70b: brief")), own, project_ok=True)
+        if not self.dry and not self.looks_like_report(text) and rec.get("session_id"):
+            print("  the 70b answer is not a report: asking once more in the same session")
+            text, rec2 = self.agent("report", "report_70b", "Your last answer was not the report. Answer now with the complete report itself, "
+                                    "from its title line to the end, in the format of the brief. Write no file.", own,
+                                    resume=rec["session_id"], project_ok=True)
+            rec = {**rec2, "cost_usd": (rec.get("cost_usd") or 0) + (rec2.get("cost_usd") or 0), "retried": True}
+        if not self.dry and not self.looks_like_report(text):
+            raise RuntimeError("step 70b gave no report (no title line, too few sections or too short); REPORT.md is left as it was")
         if not self.dry:
             m = re.search(r"^# .*$", text, re.M)
-            (self.dir / "report/REPORT.md").write_text(self.before_summary(text, m.group(0) if m else ""), encoding="utf-8")
+            body = self.before_summary(text, m.group(0) if m else "").rstrip() + "\n\n" + self.ai_use_section()
+            (self.dir / "report/REPORT.md").write_text(body, encoding="utf-8")
             self.mark("report", report_70b=rec)
+
+    def ai_use_section(self):
+        """Added by the engine, not by 70b: the AI risk classification of this run and the CNECT acknowledgement line."""
+        ok, errors, warnings, s = ai_risk.check(self.prof)
+        models = sorted({v.get("model") for st in (self.state().get("steps") or {}).values()
+                         for v in st.values() if isinstance(v, dict) and v.get("model")})
+        lines = ["## AI use", "",
+                 f"Added by the engine (pipeline/run.py), not by an agent. Classification {ai_risk.NOTE}.", "",
+                 f"- EU AI Act tier of the system built: {s.get('ai_act_tier', '?')}",
+                 f"- Data level fed to AI: {s.get('data_level', '?')} ({s.get('data_level_name', '?')})",
+                 f"- Providers: {', '.join(f'{p} ({c})' for p, c in (s.get('providers') or {}).items()) or 'none'}",
+                 f"- Models used by the agent steps: {', '.join(models) or 'default'}",
+                 f"- Confirmed by: {s.get('confirmed_by') or 'nobody yet'}",
+                 "- Last human eye: this report and the build are AI output until a person has checked them (CNECT condition 6).",
+                 "", ai_risk.acknowledgement(models), ""]
+        return "\n".join(lines)
 
     def s_export(self):
         dest = self.comp / "runs" / self.name
@@ -386,6 +592,31 @@ class Run:
         print(f"  {files} files exported" + ("" if gl else " (gitleaks not installed: only file names were checked)"))
 
 
+_RUN_LOCK = None  # kept open for the life of the process; the OS frees the lock when it ends, also on a crash
+
+
+def hold_run_lock(run_dir):
+    """One process per run. Several sessions (desktop, phone, another agent) may resume the same run;
+    two at once would share the workspace and the Docker stack. The lock is an flock on <run dir>.lock
+    beside the run folder, so it exists before prepare and needs no clean-up after a crash."""
+    global _RUN_LOCK
+    lock = Path(f"{run_dir}.lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    f = open(lock, "a+")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        f.seek(0)
+        held = f.read().strip() or "another process"
+        sys.exit(f"run {run_dir.name} is already running ({held}); not started. "
+                 f"Check with: pgrep -fl 'run.py' and wait for it to end.")
+    f.seek(0)
+    f.truncate()
+    f.write(f"pid {os.getpid()}, started {datetime.datetime.now().isoformat(timespec='seconds')}\n")
+    f.flush()
+    _RUN_LOCK = f
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("component")
@@ -393,8 +624,11 @@ def main():
     ap.add_argument("--from", dest="start", choices=STEPS)
     ap.add_argument("--only")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--agents", help="a YAML agents section laid over build.yaml for this run (for example a local model)")
     a = ap.parse_args()
-    r = Run(a.component, a.run, a.dry_run)
+    r = Run(a.component, a.run, a.dry_run, a.agents)
+    if not a.dry_run:
+        hold_run_lock(r.dir)
     steps = a.only.split(",") if a.only else STEPS[STEPS.index(a.start):] if a.start else STEPS
     bad = [s for s in steps if s not in STEPS]
     if bad:
@@ -404,6 +638,17 @@ def main():
         if missing:
             sys.exit(f"--from {a.start}: these earlier steps are not done: {missing}")
     print(f"run {r.dir}{' (dry run)' if a.dry_run else ''}")
+    ok, errors, warnings, summary = ai_risk.check(r.prof)
+    for w in warnings:
+        print(f"  AI risk warning: {w}")
+    if not ok:
+        sys.exit("AI risk check not passed (pipeline/ai_risk.py):\n  " + "\n  ".join(errors))
+    if r.dir.exists() and not a.dry_run:
+        st = r.state()
+        st["ai_risk"] = summary
+        if a.agents:
+            st["agents_overlay"] = {"file": a.agents, "agents": {k: v for k, v in r.ag.items() if k != "env"}}
+        (r.dir / "RUN.json").write_text(json.dumps(st, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     for s in steps:
         if s == "prepare" and r.dir.exists() and not a.dry_run:
             print("prepare: workspace exists, skipped")
@@ -418,6 +663,9 @@ def main():
             sys.exit(f"step {s} failed: {e}\nResume with: ./factory run {a.component} {a.run} --from {s}")
         if s == "prepare":
             r.mark(s, start=datetime.datetime.fromtimestamp(t0).isoformat(timespec="seconds"))
+            r.mark(s, ai_risk=summary)
+            if a.agents:
+                r.mark(s, agents_overlay={"file": a.agents, "agents": {k: v for k, v in r.ag.items() if k != "env"}})
         r.mark(s, status="done", end=now(), seconds=round(time.time() - t0))
     if not a.dry_run:
         st = r.state().get("steps", {})

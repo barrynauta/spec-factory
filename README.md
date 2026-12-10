@@ -185,6 +185,53 @@ Today the factory runs on one laptop, with one AI vendor for both writers. To ru
 
 The sandbox is thrown away and rebuilt from a script, holds no secrets, and reaches only the model API, the Git platform and the package mirror.
 
+### AI risk, set in the governance layer and checked per run
+
+The AI risk classification belongs to the governance ring, not to a component: it is set once by the people who own governance, in the project's `governance/ai-risk.yaml`, and every component inherits it. A component may only make it stricter in its `build.yaml` (`ai_risk`, for example a higher `data_level` for a run fed with Jira content); a looser value is refused. `project.yaml` `ai_risk` is read as the governance value when the file is absent.
+
+```yaml
+# governance/ai-risk.yaml
+ai_risk:
+  ai_act_tier: minimal   # the EU AI Act tier of the system built: prohibited, high-risk, limited, minimal
+  data_level: 1          # what the run feeds to AI: 1 PA, 2 Commission use, 3 SNC, 4 EU classified
+  rationale: why these two values
+  confirmed_by: the person who checked it
+  account: corporate     # corporate accounts, not personal ones
+```
+
+The gate of step 30b ([`pipeline/ai_risk.py`](./pipeline/ai_risk.py), called by [`check_gate.py`](./pipeline/check_gate.py)) and `run.py`, before any step, refuse the run when the governance declaration is missing or a component loosens it, the tier is prohibited, the data level is 4, a high-risk tier or level 3 has no `confirmed_by`, the account is personal, or a model, provider or tool in `build.yaml` is not allowed at the declared level. The allow-list is [`guidelines/ai-risk.yaml`](./guidelines/ai-risk.yaml); a project can override it.
+
+| Data level | Examples | Providers allowed |
+|---|---|---|
+| 1 Publicly available (PA) | published specs and code (EUPL), published pages | external with a corporate account, cleared corporate services, Commission internal, local |
+| 2 Commission use (CU) | Jira, Confluence, minutes, drafts | corporate services cleared for CU, Commission internal (GPT@EC, Mistral on AI@EC), local; no web tools |
+| 3 Sensitive non-classified (SNC) | personal data, unfixed security findings, offers | Commission internal cleared for SNC only (Mistral on AI@EC); no web tools; needs `confirmed_by` |
+| 4 EU classified | RESTREINT UE and higher | none: the run is refused |
+
+The four data levels are **provisional, to confirm against the AI@EC risk-level guidance**: they follow the Commission's information markings as the AI@EC Platform documentation uses them (each provider has a `max_level`: GPT@EC up to CU, the Mistral models also SNC), with the Commission's guide for staff on generative AI and CNECT's conditions for a contractor's use of AI (no non-public data in external tools, corporate accounts, a last human eye, an acknowledgement line). A data space component such as a Simpl-Open service is most likely `minimal` under the AI Act: it takes no decisions about natural persons, is not an Annex III use and does not talk to people as an AI. That is a working assumption, not legal advice.
+
+**To do:** obtain the official AI@EC risk-level guidance and which corporate services are cleared for Commission use, then confirm or correct the four data levels and the allow-list in `guidelines/ai-risk.yaml`; until then every gate report marks the classification provisional.
+
+The final report gets an "AI use" section from the engine (not from an agent): the tier, the level, the providers and models, who confirmed it, the last-human-eye note and the acknowledgement line, for example `© European Union 2026. Some content was created using Claude Code (Anthropic, models sonnet).` Tests: [`pipeline/test_ai_risk.py`](./pipeline/test_ai_risk.py).
+
+## Plain questions (beginner's mind review, 9 December 2026)
+
+The questions a newcomer to testing would ask on the first day, answered honestly, with Barry's decisions of 9 December 2026. The line between the experiment and later is deliberate: in the experiment agents may check agents where the code is disposable; beyond it a person reads the tests and all of the code. Spec gaps are fixed in the specification first; a coding bug is fixed and keeps its test.
+
+| # | Question | Answer today | Proposed fix | Status |
+|---|---|---|---|---|
+| 1 | Does every bug get a test? | Yes for coding bugs, since 9 Dec 2026: the component's `regressions/` register, taken into every suite (steps 40, 45, 70). Spec gaps go to a decision. | Done | done |
+| 2 | Does an old bug that comes back stop the release? | Yes, since 9 Dec 2026: a failing regression, or a live one without a scenario, makes `verify.py` write "Acceptance: blocked" (exit 3); the run still gets its report. | Only a person lifts it: a decision with status `approved` or `confirmed`, named in `Retired by` of the register | done |
+| 3 | Does someone check the tests themselves, not only whether they pass? | In the experiment: a second agent reviews the suite (step 45), which is enough for now (Barry, 9 Dec 2026). | Beyond the experiment: a person reads the tests (human in the loop, always) | decided: agent now, person later |
+| 4 | Does the generated code run anywhere outside the factory? | Only off-boarding, on the full Simpl stack (49 of 49 smoke). Vocabulary Manager and Onboarding ran only against their stubs, and Onboarding's suite against upstream. | Every accepted build runs once on a real stack before it is called done, with the smoke results in the run report (agreed 9 Dec 2026) | agreed, to build |
+| 5 | Are the results stable, or do some tests pass one time and fail the next? | Since 9 Dec 2026: step `rerun` runs the API and UI suites a second time on the same build (`reports/rerun/`); `verify.py` counts a scenario whose result changed as unstable and failed, and lists it. Off with `tests.rerun: false` in build.yaml. | Done | done |
+| 6 | Can someone else repeat a run and get the same result? | The inputs are frozen and recorded (`SOURCES.json`, `RUN.json`). The code differs per run, and that is the point: the code is disposable; the specifications, the tests and the output are what matter (Barry, 9 Dec 2026). | The claim is "same inputs, same tests pass", not "same code" | decided |
+| 7 | Who reads the generated code? | In the experiment nobody needs to: the code is disposable (question 6); an agent reviews the design (70c). | Beyond the experiment: a person reads all of the code, and a dedicated security scan runs on it. Human in the loop, always (Barry, 9 Dec 2026) | decided: not in the experiment, always later |
+
+## Technology stack, part of the specifications
+
+The libraries, their versions and the repository layout are part of the specifications: the outer layer, next to the API, coding and security guidelines (Barry, 9 Dec 2026). Each component names the stack of its upstream domain in `build.yaml` (`technology_stack: guidelines/technology-stack-<domain>.yaml`; `project.yaml` may give a default), taken from the upstream components of that domain and frozen with a date. Domains differ upstream: participant management is Angular with EUI, the data domain Vue. `prepare_run.py` gives it to the code writer and the test writers; the code writer builds on exactly that stack. `check_stack.py` (step 70a) compares every `pom.xml` and `package.json` of the build with it, and checks the repository layout; a mismatch blocks acceptance like a returning bug, unless a decision a person approved allows it. Decisions about the stack have the level `guidelines`. Tested 9 Dec 2026: the upstream Identity Provider passes 46 of 46 checks, Off-boarding run 5 (built on a stack of its own choosing) 6 of 46.
+
 ## Engine rules
 
 Next to each project's own guidelines, every project gets the engine rules ([`guidelines/rules.md`](./guidelines/rules.md), 177 rules, built by [`guidelines/build_rules.py`](./guidelines/build_rules.py)):
@@ -205,7 +252,7 @@ Steps 20b (cross-cutting questions), 21b (API review), 23b (domain language) and
 
 ## Requirements
 
-Python 3.11 or later with PyYAML. Step 70 also uses Schemathesis 4.x for API fuzzing and Trivy for the scans, when installed. Step 10 reads public GitLab projects without a token. The user stories and their acceptance criteria are public too: the Simpl-Open requirements are published on code.europa.eu under [`simpl-open/foundations/requirements`](https://code.europa.eu/simpl/simpl-open/foundations/requirements). Before they were published, the first runs fetched the stories from the programme's Jira with a personal access token (`JIRA_PAT`) and converted them on a local model through Ollama, so the text did not leave the machine; `collect_stories.py` still works that way. The *b* parts were written for Claude Code agents; `run.py` calls them through the Claude Code CLI (`claude -p`).
+Python 3.11 or later with PyYAML. Step 70 also uses Schemathesis 4.x for API fuzzing and Trivy for the scans, when installed. Step 10 reads public GitLab projects without a token. The user stories and their acceptance criteria are public too: the Simpl-Open requirements are published on code.europa.eu under [`simpl-open/foundations/requirements`](https://code.europa.eu/simpl/simpl-open/foundations/requirements). `collect_stories.py` reads them from there (`--from-requirements`), without a token or a model. Before they were published, the first runs fetched the stories from the programme's Jira with a personal access token (`JIRA_PAT`) and converted them on a local model through Ollama, so the text did not leave the machine; that mode is kept for a project whose stories are not public (`stories.source: jira` in the manifest). A Jira token is still needed when a manifest lists its stories by a Jira query instead of by key. The *b* parts were written for Claude Code agents; `run.py` calls them through the Claude Code CLI (`claude -p`).
 
 ## Writing rules
 

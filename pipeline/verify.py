@@ -56,8 +56,30 @@ def scenarios(paths):
         if s["status"] not in ("passed", "failed"):
             s["status"] = "skipped"      # untested, undefined and the like are no result
         if key not in merged or s["status"] != "skipped":
-            merged[key] = s
+            merged[key] = {**s, "key": "|".join(map(str, key))}
     return [{k: v for k, v in s.items() if k != "_src"} for s in merged.values()]
+
+
+# Decision statuses that only a person sets. A regression can be retired only by such a decision.
+PERSON_STATUSES = ("approved", "confirmed")
+
+
+def regressions(reg_md, decisions):
+    """REG id -> {retired_by, retired}, from the register table (last column: Retired by)."""
+    if not reg_md.exists():
+        return {}
+    status = {d["id"]: str(d.get("status", "")).lower() for d in decisions}
+    out = {}
+    for ln in reg_md.read_text(encoding="utf-8").splitlines():
+        m = re.match(r"^\| (REG-\d+) \|", ln)
+        if not m:
+            continue
+        cells = [c.strip() for c in ln.strip().strip("|").split("|")]
+        by = cells[-1] if len(cells) >= 6 else ""
+        ids = re.findall(r"\b[DEQ]\d+\b", by)
+        ok = bool(ids) and all(status.get(i, "").startswith(PERSON_STATUSES) for i in ids)
+        out[m.group(1)] = {"retired_by": by, "retired": ok}
+    return out
 
 
 def main():
@@ -71,6 +93,17 @@ def main():
     # dry-run.json is a behave dry run: every scenario "untested", never a result (run 8 of the first project).
     results = a.results or sorted(p for p in (run / "tests/work/reports").glob("*.json") if p.name != "dry-run.json")
     sc = scenarios(results)
+    # Stability (9 Dec 2026): the rerun step runs the suite a second time on the same build, into
+    # reports/rerun/. A scenario whose result differs between the two runs is unstable: it counts as
+    # failed, never as a pass, and is listed for review.
+    rerun = sorted((run / "tests/work/reports/rerun").glob("*.json")) if not a.results else []
+    second = {s["key"]: s["status"] for s in scenarios(rerun)} if rerun else {}
+    flaky = []
+    for s in sc:
+        r2 = second.get(s["key"])
+        if r2 in ("passed", "failed") and s["status"] in ("passed", "failed") and r2 != s["status"]:
+            flaky.append(f"{s['feature']}: {s['name']} ({s['status']}, then {r2})")
+            s["status"], s["flaky"] = "failed", True
     inv = json.loads((comp / "inventory/inventory.json").read_text(encoding="utf-8"))
     decisions = json.loads((comp / "decisions/decisions.json").read_text(encoding="utf-8"))
     rules = load_rules()
@@ -99,6 +132,20 @@ def main():
     rule_rows = {r: stat(lst) for r, lst in sorted(by["rule"].items())}
     unknown_ac = sorted(set(by["ac"]) - set(live))
     tot = stat(sc)
+    # Regressions: scenarios tagged @regression, one REG- id each; every REG id in the register needs one.
+    reg_sc = [s for s in sc if "regression" in s["tags"]]
+    reg_md = comp / "regressions" / "REGRESSIONS.md"
+    reg_rows = regressions(reg_md, decisions)
+    reg_ids = sorted(reg_rows)
+    reg_retired = {i: r["retired_by"] for i, r in reg_rows.items() if r["retired"]}
+    reg_bad_retire = {i: r["retired_by"] for i, r in reg_rows.items() if r["retired_by"] and not r["retired"]}
+    reg_live = [i for i in reg_ids if i not in reg_retired]
+    reg_tested = {t for s in reg_sc for t in s["tags"] if t.startswith("REG-")}
+    reg_failed = sorted({t for s in reg_sc if s["status"] == "failed" for t in s["tags"] if t in reg_live})
+    reg_missing = [i for i in reg_live if i not in reg_tested]
+    # The acceptance rule (9 Dec 2026): a bug that came back, or a live regression with no scenario, blocks the
+    # run. Only a person lifts it, by retiring the REG id with an approved or confirmed decision.
+    blocked = bool(reg_failed or reg_missing)
     summary = {
         "component": a.component, "run": run.name, "result_files": [str(p) for p in results],
         "scenarios": tot["scenarios"], "passed": tot["passed"], "failed": tot["failed"],
@@ -112,6 +159,12 @@ def main():
         "decisions_all_passing": sum(1 for v in dec_rows.values() if v["scenarios"] and v["passed"] == v["scenarios"]),
         "rules_tested": len(rule_rows),
         "tags_naming_unknown_criteria": unknown_ac,
+        "regressions": len(reg_ids), "regression_scenarios": len(reg_sc),
+        "regression_scenarios_passed": sum(s["status"] == "passed" for s in reg_sc),
+        "regressions_failed": reg_failed, "regressions_without_a_scenario": reg_missing,
+        "regressions_retired": reg_retired, "regressions_retired_without_a_valid_decision": reg_bad_retire,
+        "acceptance": "blocked" if blocked else "not blocked by regressions",
+        "rerun": bool(rerun), "unstable_scenarios": flaky,
     }
     out = run / "report"
     out.mkdir(exist_ok=True)
@@ -121,15 +174,36 @@ def main():
                                                       indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     pct = lambda n, d: f"{n} of {d} ({round(100 * n / d) if d else 0}%)"  # noqa: E731
     md = [f"# Verification (step 70a): {a.component}, {run.name}", "",
-          "Generated by " + engine_ref("verify.py") + " from the suite's results and the step 12 and 30 ids.", "",
-          "| Measure | Result |", "|---|---|",
+          "Generated by " + engine_ref("verify.py") + " from the suite's results and the step 12 and 30 ids.", ""]
+    if blocked:
+        md += ["**Acceptance: blocked.** " + "; ".join(x for x in [
+            ("a bug came back: " + ", ".join(reg_failed)) if reg_failed else "",
+            ("regressions without a scenario: " + ", ".join(reg_missing)) if reg_missing else ""] if x)
+            + ". The run is not accepted until each is fixed, or a person retires the REG id with an approved "
+              "or confirmed decision named in `Retired by` of the register.", ""]
+    else:
+        md += ["**Acceptance: not blocked by regressions.** Every live regression has a scenario and passed.", ""]
+    md += ["| Measure | Result |", "|---|---|",
           f"| Scenarios passed | {pct(tot['passed'], tot['scenarios'])}; failed {tot['failed']}, skipped {summary['skipped']} |",
           f"| Criteria retired by a decision | {len(retired)} |",
           f"| Live criteria with a scenario | {pct(summary['criteria_with_a_scenario'], len(live))} |",
           f"| Live criteria with all scenarios passing | {pct(summary['criteria_all_passing'], len(live))} |",
           f"| Decisions with a scenario | {pct(summary['decisions_with_a_scenario'], len(decisions))} |",
           f"| Decisions with all scenarios passing | {pct(summary['decisions_all_passing'], len(decisions))} |",
-          f"| Rules tested | {len(rule_rows)} |", ""]
+          f"| Rules tested | {len(rule_rows)} |",
+          f"| Unstable scenarios (result changed in the second run) | " + (f"{len(flaky)}, counted as failed |" if rerun else "not measured: no second run |"),
+          f"| Regression scenarios passed | {pct(summary['regression_scenarios_passed'], len(reg_sc))}; regressions in the register {len(reg_ids)} |", ""]
+    if reg_failed:
+        md += ["A bug came back (regressions failing): " + ", ".join(reg_failed), ""]
+    if reg_missing:
+        md += ["Regressions without a scenario in this suite: " + ", ".join(reg_missing), ""]
+    if reg_retired:
+        md += ["Regressions retired by a decision: " + ", ".join(f"{i} ({d})" for i, d in reg_retired.items()), ""]
+    if reg_bad_retire:
+        md += ["Retired by a decision that does not exist or is not approved or confirmed by a person, so still live: "
+               + ", ".join(f"{i} ({d})" for i, d in reg_bad_retire.items()), ""]
+    if flaky:
+        md += ["Unstable scenarios, counted as failed until reviewed: "] + [f"- {x}" for x in flaky] + [""]
     if unknown_ac:
         md += ["Tags naming criteria that are not live: " + ", ".join(unknown_ac), ""]
     md += ["## Failed scenarios", "", "| Feature | Scenario | Tags |", "|---|---|---|"]
@@ -142,6 +216,10 @@ def main():
     md += [f"| {i} | {v['scenarios']} | {v['passed']} | {v['failed']} |" for i, v in rule_rows.items()]
     (out / "verification.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     print(json.dumps(summary, indent=1))
+    if blocked:
+        print(f"ACCEPTANCE BLOCKED: came back {reg_failed or 'none'}, without a scenario {reg_missing or 'none'}",
+              file=sys.stderr)
+        sys.exit(3)
 
 
 if __name__ == "__main__":

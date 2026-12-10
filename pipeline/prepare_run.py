@@ -13,6 +13,10 @@ apply to building (engine and project rules whose steps include 40, 50 or 60), a
 component's build profile (build.yaml). The test workspace also gets the inventory with
 the acceptance criteria ids, so every scenario can name the criterion it checks.
 
+Regressions: every bug a run, the real stack or a person found stays a test (REG- ids in the
+component's regressions/ folder). The test workspace gets the scenarios; the build workspace
+only the register, so the code writer knows the pitfall without seeing a test.
+
 The gate of step 30 must pass first.
 
 Run: ./factory prepare_run <component> <run-name> [--runs ~/src/spec-factory-runs]
@@ -51,7 +55,32 @@ def main():
         (inp / "decisions").mkdir(parents=True)
         for f in ("decisions.json", "decisions.md", "glossary.md"):
             shutil.copy(comp / "decisions" / f, inp / "decisions" / f)
+        # A dropped decision is not built and not tested: it leaves the writers' copy (9 Dec 2026).
+        raw = json.loads((comp / "decisions" / "decisions.json").read_text())
+        items = raw["decisions"] if isinstance(raw, dict) else raw
+        gone = [d["id"] for d in items if str(d.get("status", "")).startswith("dropped")]
+        if gone:
+            keep = [d for d in items if d["id"] not in gone]
+            out = {**raw, "decisions": keep} if isinstance(raw, dict) else keep
+            (inp / "decisions" / "decisions.json").write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
+            with open(inp / "decisions" / "decisions.md", "a") as fh:
+                fh.write("\n\n## Dropped decisions\n\nNot built and not tested; they are not in decisions.json: "
+                         + ", ".join(gone) + ". Where they appear above, ignore them.\n")
         shutil.copy(comp / "build.yaml", inp / "build.yaml")
+        reg = comp / "regressions"
+        if reg.exists():
+            if part == "tests":
+                shutil.copytree(reg, inp / "regressions")
+            elif (reg / "REGRESSIONS.md").exists():
+                (inp / "regressions").mkdir()
+                shutil.copy(reg / "REGRESSIONS.md", inp / "regressions" / "REGRESSIONS.md")
+        # The technology stack (outer layer of the specifications, 9 Dec 2026): both writers get it, the code
+        # writer to build on it, the test writers to know the UI framework and the repository layout.
+        # Per component (build.yaml), since upstream domains differ (participant management Angular and EUI, data Vue);
+        # project.yaml may give a default.
+        stk = (yaml.safe_load((comp / "build.yaml").read_text(encoding="utf-8")) or {}).get("technology_stack") or CFG.get("technology_stack")
+        if stk and (ROOT / stk).exists():
+            shutil.copy(ROOT / stk, inp / "technology-stack.yaml")
         cat = CFG.get("reuse_catalogue")
         if part == "build" and cat and (ROOT / cat).exists():
             shutil.copy(ROOT / cat, inp / "reuse-catalogue.yaml")  # REUSE-05: what the project already offers

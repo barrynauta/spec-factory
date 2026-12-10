@@ -170,17 +170,19 @@ def parse_story(path):
 
     user_story = {}
     for i, ln in enumerate(body):
-        m = re.match(r"^(?:\*\*)?(As an?|I want|So that)(?:\*\*)?[,:]?\s*(.*)$", clean(ln), re.I) or \
+        # "**As** the Offboarding service" (a system role) counts as "As a" too; the bare word needs the bold.
+        m = re.match(r"^(?:\*\*)?(As an?|As(?=\*\*)|I want|So that)(?:\*\*)?[,:]?\s*(.*)$", clean(ln), re.I) or \
             re.match(r"^\|+\s*(As an?|I want|So that)\s*\|\s*([^|]+?)\s*\|", clean(ln), re.I)
         if m:
-            val = m.group(2).strip().strip("*").strip()
+            val = m.group(2).strip().strip("*").strip().rstrip(",").strip()
             if val.lower() in ("", "to", "to:"):
                 # "**I want** to" with the text on the next line: take the next non-empty line.
                 nxt = next((clean(x) for x in body[i + 1:i + 4] if clean(x)), "")
                 if nxt and not re.match(r"^(?:\*\*)?(As an?|I want|So that)\b", nxt, re.I):
                     val = (val + " " + nxt).strip()
             if val:
-                user_story.setdefault(m.group(1).lower().replace("as an", "as a"), val)
+                k = m.group(1).lower().replace("as an", "as a")
+                user_story.setdefault("as a" if k == "as" else k, val)
 
     acs, issues = [], []
     cur = None
@@ -528,6 +530,8 @@ def main():
         rel_api = f.relative_to(specs / "api")
         if entries and rel_api.parts[0] in entries and "/".join(rel_api.parts[1:]) not in entries[rel_api.parts[0]]:
             continue  # references, -itb copies or older versions: not where the operations are counted
+        if not re.search(r"(?m)^paths:", f.read_text(errors="ignore")):
+            continue  # a components-only file that the entry file refers to ($ref): no operations of its own
         name = rel_api.parts[0] if len(rel_api.parts) > 1 else f.stem
         a, iss = parse_openapi(f, name)
         apis.append(a)

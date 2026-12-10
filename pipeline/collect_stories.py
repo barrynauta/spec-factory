@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
-"""Collect user stories from Jira into specs/stories/, with a local LLM for the conversion.
+"""Collect user stories into specs/stories/: from the published requirements, or from Jira.
 
-Everything stays on this machine: Jira is read with a personal access token, and the
-conversion from Jira wiki markup to Markdown runs on a local model through Ollama. No
-story text is sent to any other service.
+Default since 10 Dec 2026 (--from-requirements): the Simpl-Open user stories and their
+acceptance criteria are public, published as Markdown on code.europa.eu under
+simpl-open/foundations/requirements. The script reads a clone of that repository (or makes a
+shallow one), takes key, summary, status, type, dates and the description of each story, and
+writes story files with the same header as before; the description stays as published
+(already Markdown), so its layout follows the publication. No token, no model.
 
-Steps per story:
+Jira mode (the first runs, before the requirements were published): Jira is read with a
+personal access token, and the conversion from Jira wiki markup to Markdown runs on a local
+model through Ollama, so no story text was sent to any other service.
+
+Steps per story in Jira mode:
   1. Fetch key, summary, status, type, dates and description (no comments, no people).
   2. The local model converts the description from Jira wiki markup to plain Markdown.
   3. A check compares the model's words with the source words. If the model added,
@@ -23,7 +30,9 @@ Configuration (environment variables):
   OLLAMA_MODEL  model name                    (default mistral-small3.2)
 
 Usage:
-  collect_stories.py --out specs/stories PROJ-101 PROJ-102 ...
+  collect_stories.py --out specs/stories --from-requirements PROJ-101 ...       # public repo, shallow clone
+  collect_stories.py --out specs/stories --from-requirements ~/req PROJ-101 ... # an existing clone
+  collect_stories.py --out specs/stories PROJ-101 PROJ-102 ...                  # Jira mode
   collect_stories.py --out specs/stories --keys-from specs/stories   # same keys as the current files
   collect_stories.py --out specs/stories --no-llm ...                # plain conversion only
 """
@@ -33,7 +42,9 @@ import difflib
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import urllib.parse
 import urllib.request
 
@@ -41,6 +52,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from project import JIRA_URL  # noqa: E402
 OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434").rstrip("/")
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "mistral-small3.2")
+REQUIREMENTS_GIT = "https://code.europa.eu/simpl/simpl-open/foundations/requirements.git"
+REQUIREMENTS_WEB = "https://code.europa.eu/simpl/simpl-open/foundations/requirements/-/blob/main/"
 MIN_RATIO = 0.98  # share of words that must match the source, in order
 
 PROMPT = """Convert the Jira wiki markup below to plain Markdown.
@@ -70,6 +83,33 @@ def jira_issue(key, token):
         f = json.load(r)["fields"]
     return {"key": key, "summary": f["summary"], "status": f["status"]["name"], "type": f["issuetype"]["name"],
             "created": f["created"][:10], "updated": f["updated"][:10], "description": f.get("description") or ""}
+
+
+# ---------- published requirements ----------
+
+def requirements_index(root):
+    """Story key -> README.md path, for every story folder (.../Story-KEY/README.md) of the clone."""
+    idx = {}
+    for dirpath, _, files in os.walk(root):
+        m = re.search(r"Story-([A-Z]+-\d+)$", dirpath)
+        if m and "README.md" in files:
+            idx[m.group(1)] = os.path.join(dirpath, "README.md")
+    return idx
+
+
+def requirements_issue(key, path, root):
+    """The story as collect_stories writes it, read from the published Markdown file."""
+    text = open(path, encoding="utf-8").read()
+    head = re.search(r"<!--(.*?)-->", text, re.S).group(1)
+    meta = {}
+    for line in head.strip().splitlines():
+        k, _, v = line.partition(":")
+        meta[k.strip()] = v.strip().strip('"')
+    desc = re.search(r"<!-- field: description -->\s*\n## Description\s*\n(.*?)(?=\n---\s*\n|\n<!-- field:|\Z)", text, re.S)
+    rel = os.path.relpath(path, root).replace(os.sep, "/")
+    return {"key": key, "summary": meta.get("summary", ""), "status": meta.get("status", ""),
+            "type": meta.get("type", "Story"), "created": meta.get("created", ""), "updated": meta.get("updated", ""),
+            "description": desc.group(1).strip() if desc else "", "source": REQUIREMENTS_WEB + rel}
 
 
 # ---------- conversion ----------
@@ -152,7 +192,7 @@ def story_file(issue, body, today):
     return (f"# {issue['key']}: {issue['summary']}\n"
             f"- Status: {issue['status']}\n- Type: {issue['type']}\n"
             f"- Created: {issue['created']}, updated: {issue['updated']}\n"
-            f"- Source: {JIRA_URL}/browse/{issue['key']} (collected {today})\n\n"
+            f"- Source: {issue.get('source') or JIRA_URL + '/browse/' + issue['key']} (collected {today})\n\n"
             f"## Description and acceptance criteria\n\n{body}\n")
 
 
@@ -163,10 +203,11 @@ def main():
     ap.add_argument("keys", nargs="*", help="issue keys, e.g. PROJ-101")
     ap.add_argument("--keys-from", help="take the keys from the *.md file names in this folder")
     ap.add_argument("--out", required=True, help="output folder for the story files")
-    ap.add_argument("--no-llm", action="store_true", help="plain conversion only, no model")
+    ap.add_argument("--no-llm", action="store_true", help="Jira mode: plain conversion only, no model")
+    ap.add_argument("--from-requirements", nargs="?", const="", metavar="CLONE",
+                    help="read the published requirements (a clone folder; empty: make a shallow clone)")
     a = ap.parse_args()
 
-    token = os.environ.get("JIRA_PAT") or sys.exit("JIRA_PAT is not set")
     keys = list(a.keys)
     if a.keys_from:
         keys += sorted(f[:-3] for f in os.listdir(a.keys_from) if re.fullmatch(r"[A-Z]+-\d+\.md", f))
@@ -175,6 +216,29 @@ def main():
     os.makedirs(a.out, exist_ok=True)
     today = datetime.date.today().isoformat()
 
+    if a.from_requirements is not None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = os.path.expanduser(a.from_requirements)
+            if not root:
+                root = os.path.join(tmp, "requirements")
+                subprocess.run(["git", "clone", "-q", "--depth", "1", REQUIREMENTS_GIT, root], check=True)
+            commit = subprocess.run(["git", "-C", root, "rev-parse", "--short", "HEAD"],
+                                    capture_output=True, text=True).stdout.strip() or "?"
+            idx = requirements_index(root)
+            print(f"source: published requirements at {commit}, {len(idx)} stories there, {len(keys)} asked")
+            missing = []
+            for key in keys:
+                if key not in idx:
+                    missing.append(key)
+                    continue
+                issue = requirements_issue(key, idx[key], root)
+                with open(os.path.join(a.out, key + ".md"), "w") as f:
+                    f.write(story_file(issue, issue["description"], today))  # already Markdown: kept as published
+                print(f"  {key:12} published")
+        print(f"done: {len(keys) - len(missing)} stories" + (f", not published: {', '.join(missing)}" if missing else ""))
+        sys.exit(1 if missing else 0)
+
+    token = os.environ.get("JIRA_PAT") or sys.exit("JIRA_PAT is not set")
     print(f"model: {'none' if a.no_llm else OLLAMA_MODEL}, stories: {len(keys)}")
     fallbacks = []
     for key in keys:
