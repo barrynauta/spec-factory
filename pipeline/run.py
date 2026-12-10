@@ -18,6 +18,10 @@ Steps (agents run headless through the Claude Code CLI, `claude -p`):
   stack        build/work/stack.sh up (the build's own start command, idempotent)
   suite        tests/work/run.sh api
   ui           agent 60 (UI test writer), then tests/work/run.sh ui
+  fix          one fix round when scenarios failed: agent 50 (the code writer, resumed) gets the failed
+               scenarios as a bug list (name, tags, failed step, error; never the feature files), fixes the
+               build or says why not, then stack.sh up and the API and UI suites again. The first results
+               stay in tests/work/reports/before-fix/. Off with build.yaml tests.fix_round: false
   store_down   build/work/stack.sh store-down-up, tests/work/run.sh store-down, stack.sh store-down-down
   scans        Trivy on the build folder and on every image that stack.sh images lists
   fuzz         fuzz_api.py (Schemathesis against the OpenAPI, fuzz section of build.yaml)
@@ -73,8 +77,12 @@ from project import CFG, ENGINE, ROOT, component_dir  # noqa: E402
 import ai_risk  # noqa: E402
 
 PIPE = ENGINE / "pipeline"
-STEPS = ["prepare", "write", "review", "stack", "suite", "ui", "rerun", "store_down", "scans", "fuzz", "load",
+STEPS = ["prepare", "write", "review", "stack", "suite", "ui", "fix", "rerun", "store_down", "scans", "fuzz", "load",
          "verify", "design", "report", "export"]
+REVIEW_AGAIN = ("Your last answer did not contain the review itself. The orchestrator keeps only your final "
+                "answer; earlier messages and sub-agent reports are lost. Return the complete review now, as the brief "
+                "asks: starting with '# Suite review', the findings table with every SR-nn row, the questions, then "
+                "'=== SUMMARY ===' and the summary. Do not write any file.")
 HEADLESS = ("You run headless as one step of an automated pipeline. Nobody can answer questions: decide, "
             "note your assumptions where the brief asks for them, and finish the task. ")
 
@@ -194,6 +202,11 @@ class Run:
         return text, rec
 
     @staticmethod
+    def has_review(text):
+        """A suite review answer: the title and either finding ids or an explicit 'no findings'."""
+        return "# Suite review" in text and (re.search(r"\bSR-\d+", text) or re.search(r"(?i)no findings", text))
+
+    @staticmethod
     def before_summary(text, title):
         """The document part of an agent answer: from its title line up to '=== SUMMARY ==='."""
         body = text[text.index(title):] if title in text else text
@@ -236,6 +249,18 @@ class Run:
         if not self.dry:
             rev_dir.mkdir(parents=True, exist_ok=True)
         text, rec = self.agent("review", "review_45a", self.fill(brief("45-suite-review.md", "## 45a: brief")), [self.dir / "tests"])
+        # Onboarding run 5 (10 Dec 2026): the reviewer split the work over sub-agents and answered with a closing
+        # note only ("the full review is in my previous message"); 47 findings, 4 blockers, reached nobody.
+        # The orchestrator keeps only the final answer, so ask once more in the same session, then stop.
+        if not self.dry and not self.has_review(text):
+            print("  the review answer holds no findings table: asking the reviewer for the full review", flush=True)
+            text, rec2 = self.agent("review", "review_45a_again", REVIEW_AGAIN, [self.dir / "tests"],
+                                    resume=rec.get("session_id"), model_key="review_45a")
+            rec = {**rec2, "cost_usd": (rec.get("cost_usd") or 0) + (rec2.get("cost_usd") or 0), "asked_twice": True}
+            if not self.has_review(text):
+                self.mark("review", review_45a=rec)
+                raise RuntimeError("agent review_45a returned no review twice (no '# Suite review' with SR-nn rows "
+                                   "or 'no findings'); see logs/review_45a_again.md. Resume with --from review")
         if not self.dry:
             (rev_dir / "SUITE-REVIEW.md").write_text(self.before_summary(text, "# Suite review"), encoding="utf-8")
             self.mark("review", review_45a=rec)
@@ -296,6 +321,68 @@ class Run:
         if not self.dry and self.harness_state() != before:
             print("  the UI writer changed the suite harness: running the API suite again", flush=True)
             self.suite("api")
+        self.check_api_ran()
+        self.suite("ui")
+
+    def failed_scenarios(self):
+        """The failed API and UI scenarios of the last suite runs, as a bug list for the code writer."""
+        rows = []
+        for mode in ("api", "ui"):
+            rep = self.dir / f"tests/work/reports/{mode}.json"
+            if not rep.exists():
+                continue
+            for feature in json.loads(rep.read_text() or "[]"):
+                for el in feature.get("elements", []):
+                    if el.get("type") == "background" or el.get("status") not in ("failed", "error"):
+                        continue
+                    tags = [t if isinstance(t, str) else t.get("name", "") for t in el.get("tags", [])]
+                    step, err = "", ""
+                    for st in el.get("steps", []):
+                        res = st.get("result") or {}
+                        if res.get("status") in ("failed", "error", "undefined"):
+                            m = res.get("error_message", "")
+                            err = "\n".join(m) if isinstance(m, list) else str(m)
+                            step = f"{st.get('keyword', '').strip()} {st.get('name', '')}"
+                            break
+                    err = re.sub(r"\s+", " ", err).strip()[:700]
+                    rows.append(f"- [{mode}] {el.get('name', '')}\n  tags: {' '.join('@' + t.lstrip('@') for t in tags)}\n"
+                                f"  failed step: {step}\n  error: {err}")
+        return rows
+
+    def s_fix(self):
+        """One fix round (10 Dec 2026). Onboarding run 5 ended with 18 build bugs, most of them answers the build
+        could have read in its own inputs, and no step gave them back to the code writer. The code writer is
+        resumed with a bug list as a tester would file it: scenario name, tags, the failed step and the error.
+        It never gets the feature files. Then the suites run again; verify.py judges the second results."""
+        if (self.prof.get("tests") or {}).get("fix_round") is False:
+            print("  build.yaml tests.fix_round: false: skipped")
+            return
+        rows = [] if self.dry else self.failed_scenarios()
+        if not self.dry and not rows:
+            print("  no scenario failed: no fix round")
+            return
+        rep = self.dir / "tests/work/reports"
+        if not self.dry:
+            keep = rep / "before-fix"
+            if keep.exists():
+                shutil.rmtree(keep)
+            keep.mkdir(parents=True)
+            for f in rep.glob("*.json"):
+                shutil.copy(f, keep / f.name)
+            print(f"  {len(rows)} failed scenarios go to the code writer", flush=True)
+        bugs = "\n".join(rows)
+        prompt = self.fill(brief("50-code-writer.md", "## 55: fix round")) + "\n## Failed scenarios\n\n" + bugs + "\n"
+        session = ((self.state().get("steps") or {}).get("write", {}).get("write_code") or {}).get("session_id")
+        ans, rec = self.agent("fix", "fix_55", prompt, [self.dir / "build"], resume=session, model_key="write_code")
+        if not self.dry:
+            fb = self.dir / "build/feedback"
+            fb.mkdir(parents=True, exist_ok=True)
+            (fb / "FIX-ROUND.md").write_text("# Fix round (step 55)\n\n## Failed scenarios given to the code writer\n\n"
+                                             + bugs + "\n\n## Answer of the code writer\n\n" + ans.strip() + "\n",
+                                             encoding="utf-8")
+            self.mark("fix", fix_55=rec, failed_before=len(rows))
+        self.s_stack()
+        self.suite("api")
         self.check_api_ran()
         self.suite("ui")
 

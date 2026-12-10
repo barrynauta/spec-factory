@@ -40,7 +40,7 @@ Severity: **blocker** (a build that follows the decisions fails the scenario, or
 
 ### Output
 
-Do not write any file. Return markdown, starting with `# Suite review`:
+Do not write any file. Your **final answer** is the review: the orchestrator keeps only that message, not earlier messages and not the reports of any sub-agents you use (Onboarding run 5 lost 47 findings that way). If you split the work, merge every finding into the final answer. Return markdown, starting with `# Suite review`:
 
 1. **In short:** scenarios reviewed, findings per severity and per kind.
 2. **Findings:** a table: id (`SR-01`, `SR-02`, ...), severity, kind, scenario (feature file and line, scenario name), decision or criterion, what is wrong, what the scenario should check instead.

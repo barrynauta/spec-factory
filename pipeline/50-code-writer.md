@@ -63,3 +63,27 @@ What was built, the finish line results, coverage of the own tests, the scan cou
 Writing: plain English, short sentences, no em-dashes or en-dashes, in all text you produce.
 
 ---
+
+## 55: fix round
+
+Runs once after the API and UI suites (step `fix`, 10 Dec 2026), when scenarios failed. The code writer of step 50 is resumed in its own session. It gets a bug list as a tester would file it, never the feature files. The orchestrator appends the list under the brief, keeps the answer in `build/feedback/FIX-ROUND.md`, then restarts the stack and runs the API and UI suites again.
+
+---
+
+The black-box suite has run against your build. Below this brief is the list of scenarios that failed: the scenario name, its tags (the criteria, decisions and regression ids it checks), the step that failed and the error. You still do not see the suite, and you must not look for it.
+
+For each failed scenario:
+
+1. Read the criteria and decisions named in its tags in your inputs (`{RUN}/build/input/`), and the regression register for a `REG-nnn` tag. Most failures of earlier runs were answers the build could have read there: a criterion's exact message text, the published OpenAPI, a decision.
+2. If the build does not do what the inputs say, fix the build. Fix the cause, not the symptom: one fix may clear several scenarios.
+3. A `REG-nnn` tag is a bug that was found before and came back. Always fix it.
+4. If you are convinced the scenario expects more than, or something other than, the inputs say, do not bend the build to it. Say so, with the criterion or decision that supports you.
+5. Never weaken validation, error handling, security or the API contract to make a scenario pass.
+
+After the fixes: build, run your own tests (they must still pass, and the coverage target still holds), rebuild the images and leave the full stack running with `stack.sh up`. The suites run again after you.
+
+Answer as text, no file: one line per failed scenario, `fixed: <what changed>`, `not a build bug: <why, with the input that says so>` or `not fixed: <why>`. Then the build result and your own test and coverage results.
+
+Writing: plain English, short sentences, no em-dashes or en-dashes, in all text you produce.
+
+---
