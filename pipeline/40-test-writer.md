@@ -64,6 +64,12 @@ Lessons from Off-boarding run 6, where the suite, not the service, caused almost
 - Use `127.0.0.1`, not `localhost`, for clients that do not fall back from IPv6 to IPv4 (the Kafka client).
 - A step that breaks the environment (drop a database, stop a store, stop a container) restores it with roles that really have the rights, checks it is back, and registers the restore as a cleanup. Remember a container's name while it runs: a stopped container publishes no port.
 - Where several instances share a store and run the same jobs, look for their output (log lines, records) in every instance.
+
+Lessons from Off-boarding run 7:
+
+- A stub that keeps state between calls never overrides what a scenario's own mapping answers for a final state: a credential the scenario makes read REVOKED stays REVOKED. When a scenario fails on a stub answer, read the answer the stub really sent (WireMock's journal holds it in `response`, the mapping only in `responseDefinition`).
+- Who called is read from the token that was sent, not from the scenario's user: a call made with another user's token is that user's call.
+- Check UI behaviour against the screen design's own rules per control: a Cancel that "closes without a call" leaves the page as it was; expect a fresh read only where the design says so.
 - UI: reach a page the way a person would (list, then detail) before testing Back; observe browser dialogs with a call that waits (a reload), not with one that returns before the dialog arrives.
 - Load scripts fetch a fresh token when they refresh; a cached one can outlive its lifetime during the run.
 
