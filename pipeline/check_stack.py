@@ -35,9 +35,31 @@ def text(el, path):
     return x.text.strip() if x is not None and x.text else ""
 
 
+def _own_props(root):
+    el = root.find("m:properties", NS)
+    return {c.tag.split("}")[1]: (c.text or "").strip() for c in (list(el) if el is not None else [])}
+
+
+def _inherited_props(root, depth=0):
+    """Properties of the parent chain, read from the local Maven repository (~/.m2); the nearest wins.
+    A build that takes a version from the parent (${shedlock-spring}) then resolves as Maven would."""
+    par = root.find("m:parent", NS)
+    if par is None or depth > 8:
+        return {}
+    g, a, v = text(par, "m:groupId"), text(par, "m:artifactId"), text(par, "m:version")
+    f = Path.home() / ".m2/repository" / g.replace(".", "/") / a / v / f"{a}-{v}.pom"
+    if not f.is_file():
+        return {}
+    proot = ET.parse(f).getroot()
+    out = _inherited_props(proot, depth + 1)
+    out.update(_own_props(proot))
+    return out
+
+
 def pom_facts(p):
     root = ET.parse(p).getroot()
-    props = {c.tag.split("}")[1]: (c.text or "").strip() for c in (list(root.find("m:properties", NS)) if root.find("m:properties", NS) is not None else [])}
+    props = _inherited_props(root)
+    props.update(_own_props(root))
     deps = {}
     for d in root.iter("{http://maven.apache.org/POM/4.0.0}dependency"):
         a = text(d, "m:artifactId")
