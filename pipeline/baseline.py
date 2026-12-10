@@ -3,7 +3,7 @@
 
 Why (10 Dec 2026): every full run writes the code again from scratch. A new build brings old bugs back and
 new ones in (Onboarding run 6: the fix round fixed 16 failures and broke 2 that had passed), so the factory
-never settled. Once a run passes the good enough bar (acceptance.py), its build is the baseline of the cycle.
+never settled. Once a run is GOOD ENOUGH (acceptance.py), its build is the baseline of the cycle.
 Later fixes are patches on that build: the same code, the same suite, one fix round, then the checks again.
 Build from scratch only when the specification changes.
 
@@ -11,7 +11,7 @@ What it does:
   - copies the baseline run folder to the new run folder, without report/, logs/ and the suite results;
   - marks prepare, write and review as done (taken from the baseline), so the run starts at the stack step;
   - counts patch rounds in RUN.json `baseline.patch_round` and refuses a round above `acceptance.max_fix_rounds`
-    (default 2): after that a person accepts the build with its known issues or escalates the blocker.
+    (default 2): after that a person decides: take the build with its known issues, or escalate the blocker.
 
 Then: fix test bugs in tests/work by hand if any, and run
   ./factory run <component> <new-run> --from stack
@@ -51,8 +51,8 @@ def main():
     rnd = ((st.get("baseline") or {}).get("patch_round") or 0) + 1
     limit = bar(comp)["max_fix_rounds"]
     if rnd > limit:
-        sys.exit(f"patch round {rnd} would pass acceptance.max_fix_rounds ({limit}). Stop here: a person accepts "
-                 f"{base.name} with its known issues, or escalates the blocking check. No more rounds this cycle.")
+        sys.exit(f"patch round {rnd} would pass acceptance.max_fix_rounds ({limit}). Stop here: a person decides on "
+                 f"{base.name}: take it with its known issues, or escalate the blocking check. No more rounds this cycle.")
     # Only the run's own outputs are left out, by exact place: a source folder may also be called "report".
     skip = {base: {"report", "logs"}, base / "tests/work": {"reports"}}
 

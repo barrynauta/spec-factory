@@ -127,17 +127,25 @@ What is not disposable:
 
 ## Good enough: when a run is done (10 December 2026)
 
-The factory ran in circles. Every round added a check, every check found something, and any single finding blocked the run, so every run ended with new blockers. Off-boarding run 6 passed 306 of 306 scenarios; run 7 added coverage and "failed" on new findings. Onboarding runs 4, 5 and 6 each ended on a different blocker. The fix is a fixed bar and a stop rule, as in a normal release with release notes.
+The factory ran in circles. Every round added a check, every check found something, and any single finding blocked the run, so every run ended with new blockers. Off-boarding run 6 passed 306 of 306 scenarios; run 7 added coverage and "failed" on new findings. Onboarding runs 4, 5 and 6 each ended on a different blocker. The fix is one fixed definition and a stop rule, as in a normal release with release notes.
 
-1. **One bar per cycle.** The checks are fixed when a cycle starts (`acceptance.cycle` in build.yaml or project.yaml). A new check runs as observed for one cycle and may block from the next cycle on.
-2. **Only blockers block.** By default: a returning bug of severity blocker or major, a server error under fuzzing, and live criteria with a scenario passing below 90 %. Everything else (technology stack, coverage, accessibility, scans, design review, unstable scenarios) is observed: it goes on the known-issues list.
-3. **Three verdicts.** `pipeline/acceptance.py` writes `report/acceptance.md`: ACCEPTED, ACCEPTED WITH KNOWN ISSUES, or NOT ACCEPTED.
-4. **Four kinds of failure, four routes.** A build bug is fixed and becomes a regression with a severity (column `Severity` in REGRESSIONS.md: blocker, major or minor; none means major). A test bug is fixed in the suite, with no new build. A spec gap goes to the owners and never blocks. An environment fault is noted.
-5. **Patch, do not regenerate.** An accepted build is the baseline of the cycle. `./factory baseline <component> <baseline-run> <new-run>` copies it, and `./factory run <component> <new-run> --from stack` runs one fix round and the checks again. Generate from scratch only when the specification changes.
-6. **Stop rule.** At most `acceptance.max_fix_rounds` patch rounds per cycle (default 2). After that a person accepts the build with its known issues or escalates the blocker. There is no third round.
-7. **Compare with upstream too.** For a replacement, the bar that counts is the same tests on both: Onboarding run 6 passes 431 of 436 API scenarios, upstream 3.0.4 passes 217.
+**Definition.** A run is good enough when three measured checks hold:
 
-First baselines, judged on 10 December 2026: Off-boarding run 7 ACCEPTED; Onboarding run 6 and Schema Manager run 2 ACCEPTED WITH KNOWN ISSUES.
+1. No earlier bug comes back: every regression test passes, unless a person marked that bug as minor.
+2. Fuzzing causes no server error.
+3. At least 90 % of the tested criteria pass all their tests.
+
+Everything else goes on the known-issues list, which every run gets, and never decides: technology stack, coverage, accessibility, scans, design review, unstable scenarios, failed scenarios below the 90 % line, and questions for the owners. The verdict has two values, GOOD ENOUGH or NOT GOOD ENOUGH, written by `pipeline/acceptance.py` to `report/acceptance.md`.
+
+**Rules around it.**
+
+- **One bar per cycle.** The definition and its numbers are frozen when a cycle starts (`acceptance` in build.yaml). A new check is reported only, for the whole cycle; it can join the three in the next cycle, by a person's decision.
+- **Four kinds of failure, four routes.** A build bug is fixed and becomes a regression (column `Severity` in REGRESSIONS.md: blocker, major or minor; none means major; only a person sets minor). A test bug is fixed in the suite, with no new build. A spec gap goes to the owners. An environment fault is noted.
+- **Patch, do not regenerate.** A good enough build is the baseline of the cycle. `./factory baseline <component> <baseline-run> <new-run>` copies it, and `./factory run <component> <new-run> --from stack` runs one fix round and the checks again. Generate from scratch only when the specification changes.
+- **Stop rule.** At most 2 patch rounds per cycle. After that a person decides: take the build with its known issues, or escalate the blocker. There is no third round.
+- **For a replacement, compare with upstream too:** the same tests on both. Onboarding run 6 passes 431 of 436 API scenarios, upstream 3.0.4 passes 217.
+
+First baselines, judged on 10 December 2026: Off-boarding run 7, Onboarding run 6 and Schema Manager run 2 are GOOD ENOUGH. Schema Manager is close to the line (91.0 % of the tested criteria).
 
 ## Where the factory fits in the life cycle
 
