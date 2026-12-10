@@ -123,6 +123,21 @@ What is not disposable:
 - **Stored data** and the way it moves from one version to the next. A new build must read the data of the old one.
 - **Published contracts.** A regenerated build keeps the contract, or the change follows the versioning rules (MACH-05, MSV-11).
 - **Urgent security fixes.** Until regenerating is as fast as patching, a fix may go into the build first; the specification or decision follows, so the next build keeps it.
+- **An accepted build within a cycle.** Generating again is not yet repeatable: a new build brings old bugs back and new ones in. So within a cycle, an accepted build is the baseline and fixes are patches on it. Generate again when the specification changes (next section).
+
+## Good enough: when a run is done (10 December 2026)
+
+The factory ran in circles. Every round added a check, every check found something, and any single finding blocked the run, so every run ended with new blockers. Off-boarding run 6 passed 306 of 306 scenarios; run 7 added coverage and "failed" on new findings. Onboarding runs 4, 5 and 6 each ended on a different blocker. The fix is a fixed bar and a stop rule, as in a normal release with release notes.
+
+1. **One bar per cycle.** The checks are fixed when a cycle starts (`acceptance.cycle` in build.yaml or project.yaml). A new check runs as observed for one cycle and may block from the next cycle on.
+2. **Only blockers block.** By default: a returning bug of severity blocker or major, a server error under fuzzing, and live criteria with a scenario passing below 90 %. Everything else (technology stack, coverage, accessibility, scans, design review, unstable scenarios) is observed: it goes on the known-issues list.
+3. **Three verdicts.** `pipeline/acceptance.py` writes `report/acceptance.md`: ACCEPTED, ACCEPTED WITH KNOWN ISSUES, or NOT ACCEPTED.
+4. **Four kinds of failure, four routes.** A build bug is fixed and becomes a regression with a severity (column `Severity` in REGRESSIONS.md: blocker, major or minor; none means major). A test bug is fixed in the suite, with no new build. A spec gap goes to the owners and never blocks. An environment fault is noted.
+5. **Patch, do not regenerate.** An accepted build is the baseline of the cycle. `./factory baseline <component> <baseline-run> <new-run>` copies it, and `./factory run <component> <new-run> --from stack` runs one fix round and the checks again. Generate from scratch only when the specification changes.
+6. **Stop rule.** At most `acceptance.max_fix_rounds` patch rounds per cycle (default 2). After that a person accepts the build with its known issues or escalates the blocker. There is no third round.
+7. **Compare with upstream too.** For a replacement, the bar that counts is the same tests on both: Onboarding run 6 passes 431 of 436 API scenarios, upstream 3.0.4 passes 217.
+
+First baselines, judged on 10 December 2026: Off-boarding run 7 ACCEPTED; Onboarding run 6 and Schema Manager run 2 ACCEPTED WITH KNOWN ISSUES.
 
 ## Where the factory fits in the life cycle
 

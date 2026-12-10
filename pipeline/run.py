@@ -490,26 +490,32 @@ class Run:
         shutil.copy(src, self.dir / "report/load.json")
 
     def s_verify(self):
-        # Exit 3: a bug came back or a regression has no scenario. The run goes on, so 70c and 70b still write
-        # the design review and the report, but it is not accepted (verification.md says why).
-        # Exit 4 of check_stack.py: the build does not follow the project's technology stack. Same rule: go on, not accepted.
+        # The checks below only measure. Whether a finding blocks the run is decided once, by acceptance.py,
+        # against the good enough bar of the cycle (10 Dec 2026: every new check used to block on its own, and
+        # the factory ran in circles). The run goes on either way, so 70c and 70b still write their reports.
+        # check_stack.py exit 4: the build does not follow the technology stack.
         s = self.sh([sys.executable, PIPE / "check_stack.py", self.comp_name, str(self.dir)], check=False)
         if s.returncode not in (0, 4):
             raise RuntimeError(f"check_stack.py failed ({s.returncode})\n{s.stdout[-2000:]}\n{s.stderr[-2000:]}")
-        if s.returncode == 4:
-            print("  ACCEPTANCE BLOCKED by the technology stack: " + s.stdout.strip().splitlines()[-1])
+        # verify.py exit 3: a bug came back or a regression has no scenario.
         r = self.sh([sys.executable, PIPE / "verify.py", self.comp_name, str(self.dir)], check=False)
         if r.returncode not in (0, 3):
             raise RuntimeError(f"verify.py failed ({r.returncode})\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}")
-        if r.returncode == 3:
-            print("  ACCEPTANCE BLOCKED by regressions: " + r.stderr.strip().splitlines()[-1])
-        # Exit 5 of check_coverage.py: own line coverage below build.yaml quality.line_coverage_min (off-boarding
-        # run 6: 306 of 306 scenarios with 33.6 % against 80 %). Same rule: go on, not accepted.
+        # check_coverage.py exit 5: own line coverage below build.yaml quality.line_coverage_min.
         c = self.sh([sys.executable, PIPE / "check_coverage.py", self.comp_name, str(self.dir)], check=False)
         if c.returncode not in (0, 5):
             raise RuntimeError(f"check_coverage.py failed ({c.returncode})\n{c.stdout[-2000:]}\n{c.stderr[-2000:]}")
-        if c.returncode == 5:
-            print("  ACCEPTANCE BLOCKED by own test coverage: " + c.stdout.strip().splitlines()[-1])
+        if self.dry:
+            return
+        last = lambda p: (p.stdout.strip().splitlines() or [""])[-1]  # noqa: E731
+        checks = {"stack": {"ok": s.returncode == 0, "line": last(s)},
+                  "coverage": {"ok": c.returncode == 0, "line": last(c)}}
+        (self.dir / "report/checks.json").write_text(json.dumps(checks, indent=1) + "\n", encoding="utf-8")
+        v = self.sh([sys.executable, PIPE / "acceptance.py", self.comp_name, str(self.dir)], check=False)
+        if v.returncode not in (0, 7):
+            raise RuntimeError(f"acceptance.py failed ({v.returncode})\n{v.stdout[-2000:]}\n{v.stderr[-2000:]}")
+        print("  " + last(v))
+        self.mark("verify", verdict=last(v).split(":")[0])
 
     def s_design(self):
         text, rec = self.agent("design", "design_70c", self.fill(brief("70-verify.md", "## 70c: brief")), [self.dir / "build"])
