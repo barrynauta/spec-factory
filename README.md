@@ -91,7 +91,7 @@ Each step has a fixed input, a fixed output and, where needed, a gate. Two digit
 
 | No. | Step | Files |
 |---|---|---|
-| 10 | Collect the input set of a component from its manifest (`sources.yaml`): API and process files at pinned commits, stories from Jira through a local model; a frozen snapshot of the data models | [`collect_specs.py`](./pipeline/collect_specs.py), [`collect_stories.py`](./pipeline/collect_stories.py), [`collect_cdms.py`](./pipeline/collect_cdms.py), [`scan_cdms.py`](./pipeline/scan_cdms.py) |
+| 10 | Collect the input set of a component from its manifest (`sources.yaml`): API and process files at pinned commits, user stories with their acceptance criteria (public, see [Requirements](#requirements)); a frozen snapshot of the data models | [`collect_specs.py`](./pipeline/collect_specs.py), [`collect_stories.py`](./pipeline/collect_stories.py), [`collect_cdms.py`](./pipeline/collect_cdms.py), [`scan_cdms.py`](./pipeline/scan_cdms.py) |
 | 11 | Guidelines to numbered, checkable rules | [`11-guideline-rules.md`](./pipeline/11-guideline-rules.md) |
 | 12 | Inventory: a stable id for every story, criterion, operation, process requirement and data model class; links between them | [`12-spec-inventory.md`](./pipeline/12-spec-inventory.md), [`extract_inventory.py`](./pipeline/extract_inventory.py), [`extract_cdm.py`](./pipeline/extract_cdm.py), [`remap_ids.py`](./pipeline/remap_ids.py) |
 | 20 | Validate the acceptance criteria: structure and wording (20a); completeness, testability, ambiguity, consistency, correctness, scope and cross-cutting questions (20b) | [`20-validate-acs.md`](./pipeline/20-validate-acs.md), [`check_acs.py`](./pipeline/check_acs.py) |
@@ -138,7 +138,7 @@ The factory numbers its own steps in tens (10 to 70). This table maps them onto 
 |---|---|---|---|
 | 1 Requirements | Finding gaps and contradictions | 20 to 23, 30 | 94 points found, 14 of them blocking; one decision per gap |
 | 2 Architecture | Checking against patterns and API rules | 11, 21, 70c | Guidelines as 405 checkable rules; a design review each run |
-| 3 User stories and acceptance criteria | Collecting and checking them, adding corner cases, flagging untestable criteria | 10, 12, 20 | Fetched at a fixed version, converted on a local model; criteria checked, every test traced to a criterion or a decision |
+| 3 User stories and acceptance criteria | Collecting and checking them, adding corner cases, flagging untestable criteria | 10, 12, 20 | Fetched at a fixed version from the public requirements; criteria checked, every test traced to a criterion or a decision |
 | 4 UX and UI | Drafting and testing screens | 50, 60 | UI built and tested in the browser |
 | 5 Code | Writing code that follows the rules | 50 | Built from the specs and 221 decisions |
 | 6 Testing | Writing tests blind to the code | 40, 45, 60, 70 | 551 of 552 tests passed; fuzzing, load test, scans |
@@ -177,7 +177,7 @@ Today the factory runs on one laptop, with one AI vendor for both writers. To ru
 | Layer | What | Why |
 |---|---|---|
 | Sandbox | A machine of its own: command line, admin rights inside the sandbox only, installs through a package mirror or allowlist, Docker | The agents install, build and test by themselves |
-| Model per role | A small model for extraction (local when the input is not public), the strongest coding model for the code writer, a different model family for the test writer | Each role needs a different model; checks stay independent |
+| Model per role | A small model for extraction (a local one only for input that is not public), the strongest coding model for the code writer, a different model family for the test writer | Each role needs a different model; checks stay independent |
 | Model access | An API, not a chat page; EU-located at least, EU-managed for production | Runs repeat without a person copying input and answers |
 | Gateway | One entry point in front of all models | Keys, budgets, logs and routing in one place |
 | Computing power | Sandbox: about 8 to 16 cores, 32 to 64 GB memory, 200 GB disk, no GPU. Own models: about one GPU for a small model, 2 to 4 for a large coding model, a full 8-GPU server for the largest open models | Rough sizes, to check with the host |
@@ -252,7 +252,7 @@ Steps 20b (cross-cutting questions), 21b (API review), 23b (domain language) and
 
 ## Requirements
 
-Python 3.11 or later with PyYAML. Step 70 also uses Schemathesis 4.x for API fuzzing and Trivy for the scans, when installed. Step 10 reads public GitLab projects without a token and Jira with a personal access token (`JIRA_PAT`); story conversion runs on a local model through Ollama, so story text does not leave the machine. The *b* parts were written for Claude Code agents; `run.py` calls them through the Claude Code CLI (`claude -p`).
+Python 3.11 or later with PyYAML. Step 70 also uses Schemathesis 4.x for API fuzzing and Trivy for the scans, when installed. Step 10 reads public GitLab projects without a token. The user stories and their acceptance criteria are public too: the Simpl-Open requirements are published on code.europa.eu under [`simpl-open/foundations/requirements`](https://code.europa.eu/simpl/simpl-open/foundations/requirements). Before they were published, the first runs fetched the stories from the programme's Jira with a personal access token (`JIRA_PAT`) and converted them on a local model through Ollama, so the text did not leave the machine; `collect_stories.py` still works that way. The *b* parts were written for Claude Code agents; `run.py` calls them through the Claude Code CLI (`claude -p`).
 
 ## Writing rules
 
