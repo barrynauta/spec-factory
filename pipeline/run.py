@@ -162,9 +162,12 @@ class Run:
         model = (self.ag.get("models") or {}).get(model_key or label) or self.ag.get("model") or ""
         # A local model is named ollama/<name> for the AI risk allow-list; the CLI gets <name>. agents.env
         # points the CLI at the local server (ANTHROPIC_BASE_URL). The CLI's cost figure for a model it does
-        # not know is made up: a local run records 0 and sets no budget cap.
-        local = self.ag.get("provider") == "ollama-local"
-        cli_model = model.split("/", 1)[1] if model.startswith("ollama/") else model
+        # not know is made up: a local run records 0 and sets no budget cap. Ollama Cloud (11 Dec 2026): the
+        # model is named ollama-cloud/<name>:cloud and runs through the same local daemon on Ollama's servers;
+        # its cost is billed per token by Ollama (ollama.com/settings), so the record says None, not 0.
+        prov = self.ag.get("provider")
+        local = prov in ("ollama-local", "ollama-cloud")
+        cli_model = model.split("/", 1)[1] if model.startswith(("ollama/", "ollama-cloud/")) else model
         env = {**os.environ, **{k: str(v) for k, v in (self.ag.get("env") or {}).items()}}
         # disableAllHooks: the user's own hooks (session logs, start-up context) must not run inside a factory agent.
         settings = {"disableAllHooks": True, "permissions": {"deny": self.deny_rules(own, project_ok)}}
@@ -195,7 +198,8 @@ class Run:
             raise RuntimeError(f"agent {label}: no JSON answer (exit {r.returncode})\n{r.stderr[-2000:]}")
         text = out.get("result", "")
         (self.logs / f"{label}.md").write_text(text, encoding="utf-8")
-        rec = {"model": model or "default", "cost_usd": 0.0 if local else out.get("total_cost_usd"), "turns": out.get("num_turns"),
+        rec = {"model": model or "default", "cost_usd": (None if prov == "ollama-cloud" else 0.0) if local else out.get("total_cost_usd"),
+               "usage": out.get("usage"), "turns": out.get("num_turns"),
                "seconds": round(time.time() - t0), "session_id": out.get("session_id"), "is_error": out.get("is_error")}
         if out.get("is_error") or r.returncode != 0:
             raise RuntimeError(f"agent {label} ended with an error: {text[-1500:]}")
