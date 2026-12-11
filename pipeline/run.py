@@ -5,6 +5,8 @@
   ./factory run <component> <run> --from fuzz     resume from a step (earlier steps must be done)
   ./factory run <component> <run> --only scans    one step (or a comma-separated list)
   ./factory run <component> <run> --dry-run       print the plan and the commands, change nothing
+  ./factory run <component> <run> --reseal "why"  take a new suite seal after a person changed the suite
+                                                  (a test bug fixed in the suite), then run the steps asked
   ./factory run <component> <run> --agents F.yaml  lay an agents section over build.yaml for this run
                                                   (a local model: provider ollama-local, model ollama/<name>,
                                                   env ANTHROPIC_BASE_URL=http://localhost:11434)
@@ -56,6 +58,15 @@ per key, and its models per step):
 Isolation: each agent gets deny rules for the other workspace, the other runs, the project folder and
 the deny_paths. The rules cover the file tools; a shell command could still read a denied path, so the
 briefs' isolation rules stay the main line, and the deny rules are a second one.
+
+Suite seal (11 Dec 2026): the code writer could change the tests through its shell, and agents do edit the
+tests that judge them (ImpossibleBench, METR, EvilGenie). So the engine takes a SHA-256 of every file of
+tests/work after the test side is done (end of review, end of ui) and keeps it in RUN.json "suite_seal".
+Before every later step, and right after the code writer's fix round, it compares: a changed, added or
+removed file stops the run. Not sealed: reports*/, dot folders (.venv, .state, .ui-state, caches),
+node_modules, __pycache__. A person who fixes a test bug in the suite takes a new seal with
+--reseal "why"; RUN.json keeps the history. Not covered: the write step, where both writers run at the
+same time; the suite review of step 45 reads the suite after it.
 """
 import argparse
 import datetime
@@ -79,6 +90,9 @@ import ai_risk  # noqa: E402
 PIPE = ENGINE / "pipeline"
 STEPS = ["prepare", "write", "review", "stack", "suite", "ui", "fix", "rerun", "store_down", "scans", "fuzz", "load",
          "verify", "design", "report", "export"]
+SEAL_AFTER = ("review", "ui")                     # the test side is done: take the suite seal
+SEAL_CHECKED = STEPS[STEPS.index("review") + 1:]  # compare the seal before each of these
+SEAL_SKIP_DIRS = ("node_modules", "__pycache__")
 REVIEW_AGAIN = ("Your last answer did not contain the review itself. The orchestrator keeps only your final "
                 "answer; earlier messages and sub-agent reports are lost. Return the complete review now, as the brief "
                 "asks: starting with '# Suite review', the findings table with every SR-nn row, the questions, then "
@@ -291,6 +305,60 @@ class Run:
         files = [w / "run.sh", *sorted((w / "support").rglob("*.py")), *sorted((w / "features").rglob("*.py"))]
         return {str(f.relative_to(w)): hashlib.sha256(f.read_bytes()).hexdigest() for f in files if f.is_file()}
 
+    def suite_files(self):
+        """SHA-256 per file of tests/work, without results, dot folders and caches."""
+        w = self.dir / "tests/work"
+        out = {}
+        if not w.exists():
+            return out
+        for f in sorted(w.rglob("*")):
+            rel = f.relative_to(w)
+            parts = rel.parts
+            if not f.is_file() or parts[0].startswith("reports") or any(
+                    q.startswith(".") or q in SEAL_SKIP_DIRS for q in parts[:-1]) or f.suffix == ".pyc":
+                continue
+            out[str(rel)] = hashlib.sha256(f.read_bytes()).hexdigest()
+        return out
+
+    def seal(self, after, reason=None):
+        """Record the suite seal in RUN.json; earlier seals go to its history."""
+        if self.dry or not self.dir.exists():
+            return
+        files = self.suite_files()
+        digest = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+        st = self.state()
+        old = st.get("suite_seal")
+        hist = (old or {}).pop("history", []) if old else []
+        if old:
+            old.pop("files", None)
+            hist.append(old)
+        st["suite_seal"] = {"after": after, "at": now(), "digest": digest, "file_count": len(files),
+                            **({"reason": reason} if reason else {}), "files": files, "history": hist}
+        (self.dir / "RUN.json").write_text(json.dumps(st, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"  suite sealed after {after}: {len(files)} files, {digest[:12]}", flush=True)
+
+    def check_seal(self, before):
+        """Stop when tests/work differs from the seal: only the test side and a person may change the suite."""
+        if self.dry:
+            return
+        sealed = (self.state().get("suite_seal") or {})
+        if not sealed.get("files"):
+            print(f"  no suite seal yet (run older than 11 Dec 2026): sealing now, before {before}", flush=True)
+            self.seal(f"first check, before {before}")
+            return
+        now_files = self.suite_files()
+        old = sealed["files"]
+        changed = sorted(k for k in old.keys() & now_files.keys() if old[k] != now_files[k])
+        added = sorted(now_files.keys() - old.keys())
+        removed = sorted(old.keys() - now_files.keys())
+        if changed or added or removed:
+            lines = [f"changed: {x}" for x in changed] + [f"added: {x}" for x in added] + [f"removed: {x}" for x in removed]
+            raise RuntimeError(
+                f"the suite changed after it was sealed ({sealed.get('after')}, {sealed.get('at')}), before {before}:\n  "
+                + "\n  ".join(lines[:40]) + ("\n  ..." if len(lines) > 40 else "")
+                + "\nOnly the test side and a person may change the suite. If a person made this change, resume with "
+                  "--reseal \"why\"; otherwise treat the build as untrusted.")
+
     def check_api_ran(self):
         """Stop when the API report holds no passed or failed scenario (runs 10 and 11 lost the API results)."""
         if self.dry:
@@ -385,6 +453,7 @@ class Run:
                                              + bugs + "\n\n## Answer of the code writer\n\n" + ans.strip() + "\n",
                                              encoding="utf-8")
             self.mark("fix", fix_55=rec, failed_before=len(rows))
+        self.check_seal("the suites of the fix round")
         self.s_stack()
         self.suite("api")
         self.check_api_ran()
@@ -634,6 +703,7 @@ def main():
     ap.add_argument("--from", dest="start", choices=STEPS)
     ap.add_argument("--only")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--reseal", metavar="WHY", help="take a new suite seal first: a person changed the suite on purpose")
     ap.add_argument("--agents", help="a YAML agents section laid over build.yaml for this run (for example a local model)")
     a = ap.parse_args()
     r = Run(a.component, a.run, a.dry_run, a.agents)
@@ -659,6 +729,8 @@ def main():
         if a.agents:
             st["agents_overlay"] = {"file": a.agents, "agents": {k: v for k, v in r.ag.items() if k != "env"}}
         (r.dir / "RUN.json").write_text(json.dumps(st, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    if a.reseal and not a.dry_run:
+        r.seal("reseal by a person", reason=a.reseal)
     for s in steps:
         if s == "prepare" and r.dir.exists() and not a.dry_run:
             print("prepare: workspace exists, skipped")
@@ -667,7 +739,11 @@ def main():
         t0 = time.time()
         r.mark(s, status="running", start=now())
         try:
+            if s in SEAL_CHECKED:
+                r.check_seal(s)
             getattr(r, f"s_{s}")()
+            if s in SEAL_AFTER:
+                r.seal(s)
         except Exception as e:  # noqa: BLE001
             r.mark(s, status="failed", end=now(), error=str(e)[:2000])
             sys.exit(f"step {s} failed: {e}\nResume with: ./factory run {a.component} {a.run} --from {s}")
