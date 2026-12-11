@@ -23,9 +23,13 @@ Steps (agents run headless through the Claude Code CLI, `claude -p`):
   fix          one fix round when scenarios failed: agent 50 (the code writer, resumed) gets the failed
                scenarios as a bug list (name, tags, failed step, error; never the feature files), fixes the
                build or says why not, then stack.sh up and the API and UI suites again. The first results
-               stay in tests/work/reports/before-fix/. Off with build.yaml tests.fix_round: false
+               stay in tests/work/reports/before-fix/. Semgrep and gitleaks run before and after the code
+               writer (report/security/before-fix, after-fix): fix rounds can add vulnerabilities (Shukla 2025).
+               Off with build.yaml tests.fix_round: false
   store_down   build/work/stack.sh store-down-up, tests/work/run.sh store-down, stack.sh store-down-down
-  scans        Trivy on the build folder and on every image that stack.sh images lists
+  scans        Trivy on the build folder and on every image that stack.sh images lists; Semgrep and gitleaks on
+               the build (code_scan.py), compared with the scan before the fix round and with the baseline run:
+               report/security.md and security.json (an observed check: new findings never block)
   fuzz         fuzz_api.py (Schemathesis against the OpenAPI, fuzz section of build.yaml)
   load         tests/work/run.sh load, when the suite has a load test
   verify       verify.py (70a)
@@ -86,6 +90,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from project import CFG, ENGINE, ROOT, component_dir  # noqa: E402
 import ai_risk  # noqa: E402
+import code_scan  # noqa: E402
 
 PIPE = ENGINE / "pipeline"
 STEPS = ["prepare", "write", "review", "stack", "suite", "ui", "fix", "rerun", "store_down", "scans", "fuzz", "load",
@@ -359,6 +364,16 @@ class Run:
                 + "\nOnly the test side and a person may change the suite. If a person made this change, resume with "
                   "--reseal \"why\"; otherwise treat the build as untrusted.")
 
+    def security_scan(self, tag):
+        """Semgrep and gitleaks on build/work into report/security/<tag>/ (code_scan.py). Returns the counts."""
+        if self.dry:
+            print(f"  code_scan.py scan build/work report/security/{tag}")
+            return None
+        cfg = (self.prof.get("security") or {}).get("semgrep_configs")
+        c = code_scan.scan(self.dir / "build/work", self.dir / "report/security" / tag, cfg)
+        print(f"  security scan {tag}: {code_scan.summary(c)}", flush=True)
+        return c
+
     def check_api_ran(self):
         """Stop when the API report holds no passed or failed scenario (runs 10 and 11 lost the API results)."""
         if self.dry:
@@ -442,6 +457,7 @@ class Run:
             for f in rep.glob("*.json"):
                 shutil.copy(f, keep / f.name)
             print(f"  {len(rows)} failed scenarios go to the code writer", flush=True)
+        before = self.security_scan("before-fix")
         bugs = "\n".join(rows)
         prompt = self.fill(brief("50-code-writer.md", "## 55: fix round")) + "\n## Failed scenarios\n\n" + bugs + "\n"
         session = ((self.state().get("steps") or {}).get("write", {}).get("write_code") or {}).get("session_id")
@@ -454,6 +470,14 @@ class Run:
                                              encoding="utf-8")
             self.mark("fix", fix_55=rec, failed_before=len(rows))
         self.check_seal("the suites of the fix round")
+        after = self.security_scan("after-fix")
+        if not self.dry:
+            lines, n_new = code_scan.compare_md("Fix round (step 55)", before, after, "before the fix round", "after it")
+            (self.dir / "report/security/fix-round.md").write_text("# Security scan around the fix round\n\n"
+                                                                    + "\n".join(lines) + "\n", encoding="utf-8")
+            self.mark("fix", security_new_findings=n_new)
+            if n_new:
+                print(f"  the fix round added {n_new} security findings (report/security/fix-round.md)", flush=True)
         self.s_stack()
         self.suite("api")
         self.check_api_ran()
@@ -505,7 +529,8 @@ class Run:
         if not trivy:
             if not self.dry:
                 rep.mkdir(exist_ok=True)
-                (rep / "scan-summary.md").write_text("# Scan summary\n\nTrivy is not installed; no scan was run.\n", encoding="utf-8")
+                (rep / "scan-summary.md").write_text("# Scan summary\n\nTrivy is not installed; no image or dependency scan was run.\n", encoding="utf-8")
+            self.code_scans()
             return
         if not self.dry:
             rep.mkdir(exist_ok=True)
@@ -532,6 +557,7 @@ class Run:
             safe = re.sub(r"[^A-Za-z0-9_.-]+", "-", img.split("@")[0])[:60]
             self.sh([trivy, "image", "--quiet", "--severity", "HIGH,CRITICAL", "--format", "json", "-o", rep / f"trivy-{safe}.json", img])
         if self.dry:
+            self.code_scans()
             return
         for f in sorted(rep.glob("trivy-*.json")):
             c = {"CRITICAL": 0, "HIGH": 0}
@@ -542,6 +568,43 @@ class Run:
         md = ["# Scan summary (step 70, orchestrator)", "", f"Trivy, HIGH and CRITICAL only, {now()}, independent of the build's own scan.", "",
               "| Target | CRITICAL | HIGH |", "|---|---|---|"] + rows
         (rep / "scan-summary.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+        self.code_scans()
+
+    def code_scans(self):
+        """Semgrep and gitleaks on the final build, compared with the start of this run's cycle: the scan before
+        the fix round, and the baseline run's final scan when this run patches a baseline."""
+        final = self.security_scan("final")
+        if self.dry:
+            return
+        rep = self.dir / "report"
+        md = ["# Security scan (Semgrep, gitleaks)", "", f"Engine scan of build/work, {now()}. An observed check: "
+              "new findings are reported and never decide. Rule sets: " + ", ".join(
+                  (final or {}).get("semgrep", {}).get("configs", []) if (final or {}).get("semgrep") else ["none"]), "",
+              f"Final build: {code_scan.summary(final)}", ""]
+        out = {"final": code_scan.summary(final), "comparisons": {}}
+        starts = []
+        bf = code_scan.load(rep / "security/before-fix")
+        if bf:
+            starts.append(("before the fix round of this run", bf))
+        base_name = (self.state().get("baseline") or {}).get("from")
+        if base_name:
+            bb = code_scan.load(self.dir.parent / base_name / "report/security/final")
+            starts.append((f"the baseline run {base_name}", bb))
+        for label, start in starts:
+            if start is None:
+                md += [f"No scan of {label} to compare with.", ""]
+                out["comparisons"][label] = None
+                continue
+            lines, n_new = code_scan.compare_md(f"Compared with {label}", start, final, label, "final build")
+            md += lines
+            out["comparisons"][label] = n_new
+        known = [v for v in out["comparisons"].values() if v is not None]
+        out["new_findings"] = max(known) if known else None
+        (rep / "security.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+        (rep / "security.json").write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
+        with open(rep / "scan-summary.md", "a", encoding="utf-8") as f:
+            f.write(f"\nSemgrep and gitleaks (report/security.md): {code_scan.summary(final)}" + (
+                f"; {out['new_findings']} new since the start of the cycle" if out["new_findings"] is not None else "") + "\n")
 
     def s_fuzz(self):
         if not self.prof.get("fuzz"):
@@ -662,7 +725,8 @@ class Run:
         leaks = [str(f) for f in dest.rglob("*") if f.name.startswith(".env") or f.suffix in (".pem", ".key")]
         gl = shutil.which("gitleaks")
         if gl:
-            r = subprocess.run([gl, "dir", str(dest), "--no-banner", "--redact", "--exit-code", "3"], capture_output=True, text=True)
+            r = subprocess.run([gl, "dir", str(dest), "--no-banner", "--redact", "--exit-code", "3",
+                                "--config", str(code_scan.GITLEAKS_CONFIG)], capture_output=True, text=True)
             if r.returncode == 3:
                 leaks.append("gitleaks: " + r.stdout[-1500:])
         if leaks:

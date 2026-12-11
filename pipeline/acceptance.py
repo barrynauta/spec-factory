@@ -33,6 +33,8 @@ Blocking checks it knows:
   stack          the build does not follow the technology stack (report/checks.json, from check_stack.py)
   coverage       own line coverage below the target (report/checks.json, from check_coverage.py)
   unstable       a scenario changed its result in the rerun
+  security       Semgrep or gitleaks found something new since the start of the cycle (report/security.json,
+                 from the scans step; 11 Dec 2026, observed in the cycle of 10 Dec 2026)
 
 Reads report/verification.json, report/fuzz.json, report/checks.json and the regression register.
 Writes report/acceptance.json and report/acceptance.md.
@@ -51,7 +53,7 @@ from project import CFG, component_dir, engine_ref  # noqa: E402
 
 DEFAULTS = {"cycle": None, "block": ["regressions", "server_errors", "criteria"], "criteria_min": 90,
             "regression_block_severity": ["blocker", "major"], "max_fix_rounds": 2}
-KNOWN = ["regressions", "server_errors", "criteria", "stack", "coverage", "unstable"]
+KNOWN = ["regressions", "server_errors", "criteria", "stack", "coverage", "unstable", "security"]
 
 
 def bar(comp):
@@ -118,6 +120,14 @@ def main():
             res[k] = (c.get("ok"), f"{label}: {c.get('line', '')}")
     fl = s.get("unstable_scenarios", [])
     res["unstable"] = (not fl, f"{len(fl)} unstable scenarios") if s.get("rerun") else (None, "no rerun")
+
+    sec = load(rep / "security.json")
+    if not sec:
+        res["security"] = (None, "no Semgrep or gitleaks scan")
+    elif sec.get("new_findings") is None:
+        res["security"] = (None, f"{sec.get('final')}; nothing to compare with")
+    else:
+        res["security"] = (sec["new_findings"] == 0, f"{sec.get('final')}; {sec['new_findings']} new since the start of the cycle")
 
     block = [k for k in b["block"] if k in KNOWN]
     failed_block = [k for k in block if res[k][0] is False]

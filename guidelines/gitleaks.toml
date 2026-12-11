@@ -1,0 +1,16 @@
+# gitleaks settings for the factory (code_scan.py and the export step).
+# The default rules, minus scanner output: Trivy and Semgrep reports list package names such as
+# "org.keycloak:keycloak-core" that the generic-api-key rule reads as keys (Schema Manager run 2, 11 Dec 2026).
+title = "spec-factory"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "scanner reports, not code"
+paths = [
+  '''(^|/)trivy-[^/]*\.json$''',
+  '''(^|/)security-scan/''',
+  '''(^|/)report/security/''',
+  '''(^|/)security/[^/]*/(semgrep|gitleaks)\.json$''',
+]
