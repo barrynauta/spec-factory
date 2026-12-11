@@ -183,6 +183,12 @@ What moves along the steps is who writes the first version, not who decides. In 
 
 **"People write" means human-dictated.** A person decides what the text says. AI may help to write it down, word it and check it, but the content is the person's. Blue in both diagrams means exactly that.
 
+### Another model for one step (11 December 2026)
+
+Every agent step runs through the Claude Code CLI, so a step can run on another model by pointing that CLI elsewhere. `./factory run <component> <run> --agents F.yaml` lays an agents section over `build.yaml` for one run: the model per step, the provider and the environment for the CLI. Three providers are known to the AI risk check (`guidelines/ai-risk.yaml`): Anthropic, `ollama-local` (a model on this machine, nothing leaves it) and `ollama-cloud` (open-weight models on Ollama Cloud, called as `ollama-cloud/<model>:cloud` through the local Ollama daemon). Ollama Cloud runs outside the EU, so it gets **public material only**: Simpl's stories and specs are public, internal mails and documents are not. Its cost is left to Ollama's billing; the run records the tokens per step.
+
+The test is a swap of one student, not of the exam: in an off-boarding run, DeepSeek V4 Pro writes the code and the tests stay those of run 7, unchanged and sealed, so the score compares with Claude's directly. Anything a person changes in that code is written down in the run's `HAND-FIXES.md` and counts against the model. Results follow when the run is judged.
+
 ### Other spec-driven initiatives
 
 GitHub Spec Kit, OpenSpec, Tessl, BMAD, the AIDE extension, Kiro and release-side factories such as LaunchDarkly are compared in [`docs/related-work.md`](./docs/related-work.md), with what this factory takes from each and outside evidence for its main choices.
